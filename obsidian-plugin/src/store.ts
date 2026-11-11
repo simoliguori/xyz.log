@@ -10,8 +10,10 @@ import {
 	parseLog,
 	parseTodos,
 	removeHabitFromFrontmatter,
+	reorderHabitsInFrontmatter,
 	replaceLine,
 	serializeTodo,
+	setCategoryIconInFrontmatter,
 	setCategoryNameInFrontmatter,
 	setHabitFieldsInFrontmatter,
 	serializeTimeList,
@@ -202,6 +204,20 @@ export class Store {
 	async setCategoryName(icon: string, name: string): Promise<void> {
 		await this.process(this.habitsPath, (data) =>
 			setCategoryNameInFrontmatter(data, icon, name)
+		);
+	}
+
+	/** Change a category's icon (reassigns every member habit from oldIcon). */
+	async setCategoryIcon(oldIcon: string, newIcon: string): Promise<void> {
+		await this.process(this.habitsPath, (data) =>
+			setCategoryIconInFrontmatter(data, oldIcon, newIcon)
+		);
+	}
+
+	/** Persist a new habit order (list of habit ids); also reorders categories. */
+	async reorderHabits(orderedIds: string[]): Promise<void> {
+		await this.process(this.habitsPath, (data) =>
+			reorderHabitsInFrontmatter(data, orderedIds)
 		);
 	}
 

@@ -33,6 +33,10 @@ const S = {
 	later: { en: "Later", it: "Più avanti" },
 	noDate: { en: "No date", it: "Senza data" },
 	renameCategory: { en: "Rename category", it: "Rinomina categoria" },
+	changeIcon: { en: "Change icon", it: "Cambia icona" },
+	dragToReorder: { en: "Drag to reorder", it: "Trascina per riordinare" },
+	attachMedia: { en: "Attach media…", it: "Allega media…" },
+	removeMedia: { en: "Remove", it: "Rimuovi" },
 	chooseIcon: { en: "Choose an icon (optional)", it: "Scegli un'icona (opzionale)" },
 	searchIcon: { en: "Search an icon…", it: "Cerca un'icona…" },
 	none: { en: "None", it: "Nessuna" },
@@ -73,6 +77,12 @@ const S = {
 	},
 	setLangName: { en: "Language", it: "Lingua" },
 	setLangDesc: { en: "Interface language.", it: "Lingua dell'interfaccia." },
+	setOverdueName: { en: "Overdue tasks on top", it: "Attività in ritardo in cima" },
+	setOverdueDesc: {
+		en: "Pin overdue tasks into a block above everything else in the task list.",
+		it: "Fissa le attività in ritardo in un blocco sopra tutto il resto nella lista.",
+	},
+	credit: { en: "created by eccerobot", it: "creato da eccerobot" },
 	// import TickTick
 	setImportName: { en: "Import from TickTick", it: "Importa da TickTick" },
 	setImportDesc: {

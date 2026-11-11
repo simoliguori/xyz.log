@@ -1525,3 +1525,209 @@ ul.th-exportable:hover > .th-export-btn {
 	opacity: 0.6;
 	pointer-events: auto;
 }
+
+/* ---------- category drag-reorder + icon edit ---------- */
+/* drag grip: subtle dots on the left of the category head */
+.th-cat-grip {
+	color: var(--th-muted);
+	opacity: 0.45;
+	font-size: 13px;
+	line-height: 1;
+	letter-spacing: -1px;
+	cursor: grab;
+	transition: opacity 0.14s ease;
+}
+.th-category-head:hover .th-cat-grip {
+	opacity: 0.85;
+}
+.th-category-head:active {
+	cursor: grabbing;
+}
+/* a lone (uncategorised) habit is draggable too */
+.th-habit-draggable {
+	cursor: grab;
+}
+.th-habit-draggable:active {
+	cursor: grabbing;
+}
+/* the editable icon lights up on hover to invite a click */
+.th-cat-editable {
+	cursor: pointer;
+	border-radius: 5px;
+	transition: color 0.14s ease;
+}
+.th-category-icon.th-cat-editable:hover {
+	color: var(--th-accent-bright);
+}
+/* drag-to-reorder feedback (categories + lone habits) */
+.th-category.is-dragging,
+.th-habit.is-dragging {
+	opacity: 0.5;
+}
+.th-category.th-drop-before,
+.th-habit.th-drop-before {
+	box-shadow: inset 0 2px 0 var(--th-accent-bright);
+}
+.th-category.th-drop-after,
+.th-habit.th-drop-after {
+	box-shadow: inset 0 -2px 0 var(--th-accent-bright);
+}
+
+/* ---------- task media: row strip ---------- */
+.th-media-strip {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	flex: 0 0 auto;
+	margin-left: 6px;
+}
+.th-media-thumb {
+	width: 22px;
+	height: 22px;
+	object-fit: cover;
+	border-radius: 4px;
+	border: 1px solid var(--th-border);
+	background: var(--th-bg2);
+	display: block;
+}
+.th-media-file {
+	width: 22px;
+	height: 22px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: 1px solid var(--th-border);
+	border-radius: 4px;
+	color: var(--th-muted);
+}
+.th-media-file svg {
+	width: 13px;
+	height: 13px;
+}
+.th-media-more {
+	font-size: 10px;
+	color: var(--th-muted);
+}
+
+/* ---------- edit-modal media gallery + lightbox ---------- */
+.th-tm-media {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+	margin-top: 10px;
+}
+.th-tm-mcell {
+	position: relative;
+	width: 64px;
+	height: 64px;
+	border-radius: 9px;
+	overflow: hidden;
+	background: var(--th-bg2);
+	border: 1px solid var(--th-border);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+}
+.th-tm-mthumb {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	cursor: zoom-in;
+	display: block;
+}
+.th-tm-mfile {
+	color: var(--th-accent-bright);
+	line-height: 1;
+}
+.th-tm-mfile svg {
+	width: 22px;
+	height: 22px;
+}
+.th-tm-mname {
+	font-family: var(--th-mono);
+	font-size: 8px;
+	color: var(--th-muted);
+	max-width: 58px;
+	padding: 0 3px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.th-tm-mrm {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 16px;
+	height: 16px;
+	line-height: 14px;
+	text-align: center;
+	border: none;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.6);
+	color: #fff;
+	cursor: pointer;
+	font-size: 12px;
+	padding: 0;
+	opacity: 0;
+	box-shadow: none;
+	transition: opacity 0.14s ease;
+}
+.th-tm-mcell:hover .th-tm-mrm {
+	opacity: 1;
+}
+.th-tm-madd {
+	width: 64px;
+	height: 64px;
+	border-radius: 9px;
+	border: 1px dashed var(--th-border);
+	background: transparent;
+	color: var(--th-muted);
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-shadow: none;
+	transition: color 0.14s ease, border-color 0.14s ease;
+}
+.th-tm-madd svg {
+	width: 20px;
+	height: 20px;
+}
+.th-tm-madd:hover {
+	color: var(--th-accent-bright);
+	border-color: var(--th-accent);
+}
+.th-lightbox {
+	position: fixed;
+	inset: 0;
+	z-index: 300;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 28px;
+	background: rgba(0, 0, 0, 0.78);
+	-webkit-backdrop-filter: blur(6px);
+	backdrop-filter: blur(6px);
+	cursor: zoom-out;
+}
+.th-lightbox-img {
+	max-width: 100%;
+	max-height: 100%;
+	border-radius: 10px;
+	box-shadow: 0 20px 70px rgba(0, 0, 0, 0.6);
+	cursor: default;
+}
+
+/* ---------- settings credit ---------- */
+.th-set-credit {
+	margin-top: 18px;
+	text-align: center;
+	font-family: var(--th-mono);
+	font-size: 0.75em;
+	letter-spacing: 0.08em;
+	color: var(--th-muted);
+	opacity: 0.7;
+}

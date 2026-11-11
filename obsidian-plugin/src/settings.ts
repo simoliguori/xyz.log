@@ -7,12 +7,15 @@ export interface TrackerSettings {
 	folder: string;
 	heatmapWeeks: number;
 	lang: Lang;
+	/** pin overdue tasks into a block above everything else in the task list */
+	overdueTop: boolean;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
 	folder: "xyz.log",
 	heatmapWeeks: 52,
 	lang: "en",
+	overdueTop: false,
 };
 
 export class TrackerSettingTab extends PluginSettingTab {
@@ -71,6 +74,19 @@ export class TrackerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName(t("setOverdueName"))
+			.setDesc(t("setOverdueDesc"))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.overdueTop)
+					.onChange(async (value) => {
+						this.plugin.settings.overdueTop = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshView();
+					})
+			);
+
+		new Setting(containerEl)
 			.setName(t("setImportName"))
 			.setDesc(t("setImportDesc"))
 			.addButton((b) =>
@@ -78,5 +94,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 					.setButtonText(t("importButton"))
 					.onClick(() => new TickTickImportModal(this.app, this.plugin).open())
 			);
+
+		containerEl.createDiv({ cls: "th-set-credit", text: t("credit") });
 	}
 }
