@@ -967,11 +967,41 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 		text: "",
 		attr: { type: "button", title: ctx.lang === "it" ? "Allega media" : "Attach media" },
 	});
+	// the paperclip lives in a wrap so a small preview strip can hang under it
+	const clipWrap = el("div", { cls: "xl-pickbtn-wrap xl-clip-wrap" });
+	const clipPreview = el("div", { cls: "xl-clip-preview" });
+	clipWrap.append(clip, clipPreview);
 	const paintClip = () => {
-		clip.classList.toggle("is-set", pendingMedia.length > 0);
-		clip.title = pendingMedia.length
-			? (ctx.lang === "it" ? `${pendingMedia.length} allegato/i` : `${pendingMedia.length} attached`)
+		const n = pendingMedia.length;
+		clip.classList.toggle("is-set", n > 0);
+		clip.title = n
+			? (ctx.lang === "it" ? `${n} allegato/i` : `${n} attached`)
 			: ctx.lang === "it" ? "Allega media" : "Attach media";
+		// rebuild the preview strip shown under the paperclip
+		clipPreview.replaceChildren();
+		clipPreview.classList.toggle("is-open", n > 0);
+		pendingMedia.forEach((p, i) => {
+			const cell = el("div", { cls: "xl-clip-mcell", attr: { title: p } });
+			if (isImagePath(p)) {
+				const img = el("img", { cls: "xl-clip-mimg", attr: { alt: "", loading: "lazy" } }) as HTMLImageElement;
+				void ctx.mediaSrc(p).then((src) => { if (src) img.src = src; });
+				cell.appendChild(img);
+			} else {
+				cell.appendChild(el("span", { cls: "xl-clip-mfile", text: p.split(/[\\/]/).pop() ?? p }));
+			}
+			const rm = el("button", {
+				cls: "xl-clip-mrm",
+				text: "×",
+				attr: { type: "button", title: ctx.lang === "it" ? "Rimuovi" : "Remove" },
+			});
+			rm.onclick = (e) => {
+				e.stopPropagation();
+				pendingMedia.splice(i, 1);
+				paintClip();
+			};
+			cell.appendChild(rm);
+			clipPreview.appendChild(cell);
+		});
 	};
 	clip.onclick = () => fileInput.click();
 	fileInput.onchange = async () => {
@@ -1027,7 +1057,7 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 	input.onkeydown = (e) => {
 		if (e.key === "Enter") submit();
 	};
-	form.append(field, date.root, time.root, prio, clip, fileInput, btn);
+	form.append(field, date.root, time.root, prio, clipWrap, fileInput, btn);
 	return form;
 }
 

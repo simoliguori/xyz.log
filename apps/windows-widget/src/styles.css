@@ -1088,6 +1088,86 @@ body {
 	color: var(--xl-muted);
 }
 
+/* new-task composer: the paperclip glows when media is attached, and a small
+   preview strip of the attachments hangs right under it */
+.xl-clip-wrap {
+	position: relative;
+}
+.xl-clip.is-set {
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--xl-accent) 60%, transparent),
+		0 0 10px color-mix(in srgb, var(--xl-accent) 50%, transparent);
+}
+.xl-clip-preview {
+	display: none;
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 30;
+	gap: 5px;
+	max-width: 220px;
+	padding: 5px;
+	background: var(--xl-bg2);
+	border: 1px solid var(--xl-accent-bright);
+	border-radius: 8px;
+	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+	animation: xl-panel-in 0.14s var(--xl-ease);
+}
+.xl-clip-preview.is-open {
+	display: flex;
+	flex-wrap: wrap;
+}
+.xl-clip-mcell {
+	position: relative;
+	width: 38px;
+	height: 38px;
+	border-radius: 6px;
+	overflow: hidden;
+	border: 1px solid var(--xl-border);
+	background: var(--xl-bg2);
+	flex: 0 0 auto;
+}
+.xl-clip-mimg {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+.xl-clip-mfile {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+	padding: 2px;
+	font-size: 8px;
+	line-height: 1.15;
+	color: var(--xl-muted);
+	text-align: center;
+	word-break: break-all;
+	overflow: hidden;
+}
+.xl-clip-mrm {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 15px;
+	height: 15px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	border-radius: 0 6px 0 6px;
+	background: rgba(0, 0, 0, 0.6);
+	color: #fff;
+	font-size: 12px;
+	line-height: 1;
+	cursor: pointer;
+}
+.xl-clip-mrm:hover {
+	background: #c0392b;
+}
+
 .xl-add-btn {
 	width: 27px;
 	height: 27px;
