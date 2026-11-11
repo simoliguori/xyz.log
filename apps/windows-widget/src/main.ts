@@ -151,23 +151,63 @@ class App {
 	   reveal the app behind; the content's entrance animation plays as it dissolves. */
 	private finishBoot(): void {
 		const boot = document.getElementById("xl-boot");
-		const MIN = 820; // ms the motion-graphic stays up even if the app is ready sooner
+		const logo = boot?.querySelector<HTMLElement>(".b-logo");
+		const word = boot?.querySelector<HTMLElement>(".b-word");
+		// keep the splash up long enough to finish "writing" the mark (~1260ms)
+		const MIN = 1500;
 		const wait = boot ? Math.max(0, MIN - (performance.now() - BOOT_T0)) : 0;
 		window.setTimeout(() => {
-			// the boot splash fades, revealing the isolated logo centred underneath
-			boot?.classList.add("is-hiding");
-			window.setTimeout(() => boot?.remove(), 460);
-			// a short beat on the isolated logo, then it slides to the top-left corner
-			// while the window content enters behind it
+			// draw the real (docked) UI behind the splash; the content enters while
+			// the lockup flies to the corner
+			this.docked = true;
+			this.logoOnly = false;
+			this.render();
 			window.setTimeout(() => {
-				this.docked = true;
-				this.logoOnly = false;
-				this.render();
-				window.setTimeout(() => {
-					this.intro = false;
-					this.root.classList.remove("xl-intro");
-				}, 1100);
-			}, 340);
+				this.intro = false;
+				this.root.classList.remove("xl-intro");
+			}, 1100);
+
+			const brand = this.brand;
+			if (!boot || !logo || !brand) {
+				boot?.remove();
+				return;
+			}
+			// Snap the docked brand mark to its final spot WITHOUT animating (and keep
+			// it invisible) so we can measure the true target and it never ghosts at
+			// the destination during the flight.
+			brand.style.transition = "none";
+			brand.style.opacity = "0";
+			void brand.offsetWidth; // reflow
+			const from = logo.getBoundingClientRect();
+			const to = brand.getBoundingClientRect();
+			const scale = to.width / from.width;
+			const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+			const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+
+			// FLIP: fly the whole splash logo from where it is up to the docked mark —
+			// no centre snap. The wordmark fades out in place; the dark veil dissolves.
+			logo.style.transformOrigin = "center center";
+			const flight = logo.animate(
+				[
+					{ transform: "translate(0px, 0px) scale(1)" },
+					{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` },
+				],
+				{ duration: 760, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+			);
+			word?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, easing: "ease", fill: "forwards" });
+			boot.style.transition = "background-color 0.55s ease";
+			boot.style.background = "transparent";
+
+			let done = false;
+			const handOff = () => {
+				if (done) return;
+				done = true;
+				brand.style.transition = ""; // back under CSS control
+				brand.style.opacity = ""; // visible, docked
+				boot.remove();
+			};
+			flight.addEventListener("finish", handOff, { once: true });
+			window.setTimeout(handOff, 900); // safety net
 		}, wait);
 	}
 
