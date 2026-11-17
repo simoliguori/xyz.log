@@ -31,6 +31,6 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean("notifications", value).apply()
 
     companion object {
-        const val DEFAULT_ACCENT = "#44437A"
+        const val DEFAULT_ACCENT = "#6C4FE0"
     }
 }

@@ -93,10 +93,19 @@ settings (*Settings → xyz.log → Language*).
 
 ## Look & feel
 
-Minimal dark, **Roboto Mono** for text and **Space Grotesk** for headings — both
-open fonts loaded from Google Fonts, so the project stays redistributable. The
-accent follows your Obsidian theme accent, with lighter/softer variants derived
-automatically.
+**Violet Glass** — dark, translucent glass surfaces lit by violet light, shared
+by all three clients. Three glass thicknesses (thin bars, regular tiles, thick
+modals) float on an "aurora" canvas; the accent behaves like light (lit
+gradients, a soft glow on what you've completed) and every accent shade is
+derived from one color, so the Obsidian theme accent or your own pick stays
+coherent. Reduced-transparency and reduced-motion settings are respected.
+
+Text is **Roboto Mono**, headings **Space Grotesk** — both open fonts loaded
+from Google Fonts, so the project stays redistributable.
+
+The full language is in [design/DESIGN_LANGUAGE.md](design/DESIGN_LANGUAGE.md),
+the values in [design/tokens.json](design/tokens.json), and a live specimen
+(with an accent picker) in [design/preview.html](design/preview.html).
 
 ## Build — Obsidian plugin
 
@@ -154,7 +163,7 @@ Everything here works. A few honest caveats on the newer pieces:
 ```
 docs/DATA_FORMAT.md     the shared markdown format
 docs/PLAN.md            architecture notes and roadmap
-design/tokens.json      shared palette and fonts
+design/                 Violet Glass: language, tokens, live specimen
 packages/core/          shared TypeScript logic (parser, view-model, i18n) + tests
 obsidian-plugin/        Obsidian plugin
 apps/windows-widget/    Tauri desktop gadget (TS frontend + Rust shell)

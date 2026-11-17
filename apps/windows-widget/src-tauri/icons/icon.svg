@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="110" fill="#1e1e1e"/>
-  <rect x="96" y="96" width="320" height="320" rx="64" fill="#44437a"/>
-  <path d="M190 262 l44 44 l92 -104" fill="none" stroke="#dcdcdc" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <radialGradient id="aurora" cx="0.15" cy="0.1" r="0.9">
+      <stop offset="0" stop-color="#6c4fe0" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#6c4fe0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a73e9"/>
+      <stop offset="1" stop-color="#6c4fe0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="#0b0912"/>
+  <rect width="512" height="512" rx="110" fill="url(#aurora)"/>
+  <rect x="96" y="96" width="320" height="320" rx="64" fill="url(#fill)"/>
+  <path d="M190 262 l44 44 l92 -104" fill="none" stroke="#ffffff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

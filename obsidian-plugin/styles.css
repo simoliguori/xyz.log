@@ -1,28 +1,84 @@
-/* Todo & Habits — design token condivisi con l'app Android (design/tokens.json) */
+/* xyz.log — "Violet Glass" (design/DESIGN_LANGUAGE.md). Values from design/tokens.json,
+   shared with the Windows widget (--xl-*) and the Android app (Tokens.kt). */
 
 @import url("https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap");
 
-.th-root {
-	--th-bg: #1e1e1e;
-	--th-bg2: #262626;
-	--th-surface: #2c2c31;
-	--th-border: #3a3a41;
-	--th-text: #dcdcdc;
-	--th-muted: #8f8f96;
-	/* synced with the Obsidian theme accent (Settings → Appearance) */
-	--th-accent: var(--interactive-accent, #44437a);
-	--th-accent-bright: color-mix(in srgb, var(--interactive-accent, #44437a) 50%, #ffffff);
-	--th-accent-soft: color-mix(in srgb, var(--interactive-accent, #44437a) 40%, #1e1e1e);
-	--th-overdue: #c76a6a;
-	--th-prio-highest: #c76a6a;
-	--th-prio-high: #c98f5f;
+/* tokens: on the view/blocks AND on the plugin's modals (they live outside .th-root) */
+.th-root,
+.modal.th-task-modal,
+.modal.th-icon-modal {
+	/* ink & text */
+	--th-ink: #0b0912;
+	--th-surface-solid: #151121;
+	--th-text: #eeebf7;
+	--th-muted: #a29bb8;
+	--th-faint: #6f6886;
+	--th-on-accent: #ffffff;
+
+	/* accent follows the Obsidian theme accent (Settings → Appearance);
+	   everything else is derived from it so any accent stays coherent */
+	--th-accent: var(--interactive-accent, #6c4fe0);
+	--th-accent-bright: color-mix(in srgb, var(--th-accent) 55%, #ffffff);
+	--th-accent-soft: color-mix(in srgb, var(--th-accent) 22%, transparent);
+	--th-accent-glow: color-mix(in srgb, var(--th-accent) 45%, transparent);
+	--th-accent-fill: linear-gradient(180deg, color-mix(in srgb, var(--th-accent) 82%, #ffffff), var(--th-accent));
+	--th-orchid: #c062e0;
+	--th-indigo: #4b57d6;
+
+	/* semantic */
+	--th-danger: #e5708c;
+	--th-warning: #e8a46a;
+	--th-success: #7fb39f;
+	--th-prio-highest: var(--th-danger);
+	--th-prio-high: var(--th-warning);
 	--th-prio-medium: var(--th-accent-bright);
-	--th-prio-low: #6f8f7a;
-	--th-prio-lowest: #5d7264;
+	--th-prio-low: var(--th-success);
+	--th-prio-lowest: #648a7e;
+
+	/* glass */
+	--th-glass-thin: rgba(30, 24, 54, 0.42);
+	--th-glass: rgba(24, 19, 44, 0.58);
+	--th-glass-thick: rgba(18, 14, 34, 0.78);
+	--th-blur-thin: blur(14px) saturate(1.5);
+	--th-blur: blur(22px) saturate(1.6);
+	--th-blur-thick: blur(30px) saturate(1.6);
+	--th-stroke: rgba(211, 200, 255, 0.12);
+	--th-stroke-strong: rgba(211, 200, 255, 0.22);
+	--th-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+	--th-fill: rgba(211, 200, 255, 0.06);
+	--th-fill-hover: rgba(211, 200, 255, 0.1);
+	--th-fill-strong: rgba(211, 200, 255, 0.1);
+	--th-shadow-1: var(--th-highlight), 0 8px 24px rgba(6, 3, 16, 0.35);
+	--th-shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 24px 70px rgba(6, 3, 16, 0.6);
+	--th-glow: 0 0 12px var(--th-accent-glow);
+	--th-focus: 0 0 0 3px color-mix(in srgb, var(--th-accent) 45%, transparent);
+	--th-aurora:
+		radial-gradient(60% 45% at 10% 0%, color-mix(in srgb, var(--th-accent) 30%, transparent), transparent 70%),
+		radial-gradient(50% 40% at 95% 100%, color-mix(in srgb, var(--th-orchid) 20%, transparent), transparent 70%),
+		radial-gradient(45% 35% at 80% 8%, color-mix(in srgb, var(--th-indigo) 18%, transparent), transparent 72%),
+		var(--th-ink);
+
+	--th-ease: cubic-bezier(0.22, 1, 0.36, 1);
 	--th-mono: "Roboto Mono", var(--font-monospace), monospace;
 	/* headline font: Space Grotesk (OFL), loaded from Google Fonts at the top of the file */
 	--th-serif: "NType82-Headline", "NType82 Headline", "NType 82", "Space Grotesk", var(--font-text), system-ui, sans-serif;
+}
 
+@media (prefers-reduced-transparency: reduce) {
+	.th-root,
+	.modal.th-task-modal,
+	.modal.th-icon-modal {
+		--th-glass-thin: var(--th-surface-solid);
+		--th-glass: var(--th-surface-solid);
+		--th-glass-thick: var(--th-surface-solid);
+		--th-blur-thin: none;
+		--th-blur: none;
+		--th-blur-thick: none;
+		--th-aurora: var(--th-ink);
+	}
+}
+
+.th-root {
 	font-family: var(--th-mono);
 	color: var(--th-text);
 	font-size: 0.9em;
@@ -34,6 +90,17 @@
 	min-width: 0;
 	overflow-x: hidden;
 	box-sizing: border-box;
+}
+
+/* dedicated view: the glass floats on an aurora canvas */
+.th-root:not(.th-embed) {
+	background: var(--th-aurora);
+	background-attachment: local;
+	min-height: 100%;
+}
+
+.th-root ::selection {
+	background: var(--th-accent-soft);
 }
 
 /* block embedded in notes: no view padding, more compact sections */
@@ -68,7 +135,7 @@
 	font-size: 0.98em;
 	margin: 0 0 5px;
 	color: var(--th-accent-bright);
-	border-bottom: 1px solid var(--th-border);
+	border-bottom: 1px solid var(--th-stroke);
 	padding-bottom: 3px;
 }
 
@@ -98,14 +165,16 @@
 }
 
 .th-root .th-check:hover {
-	background: var(--background-modifier-hover);
-	border-color: var(--interactive-accent, var(--th-accent-bright));
+	background: var(--th-fill-hover);
+	border-color: var(--th-accent-bright);
+	box-shadow: 0 0 8px var(--th-accent-glow);
 }
 
 .th-root .th-check.is-done {
-	background: var(--th-accent);
-	border-color: var(--th-accent);
-	color: var(--th-text);
+	background: var(--th-accent-fill);
+	border-color: transparent;
+	color: var(--th-on-accent);
+	box-shadow: var(--th-highlight), var(--th-glow);
 }
 
 .th-root .th-check svg {
@@ -128,11 +197,16 @@
 /* ---------- habits ---------- */
 
 .th-habit {
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
-	border-radius: 5px;
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
+	border-radius: 8px;
+	transition: background 0.12s ease;
 	padding: 3px 8px;
 	margin-bottom: 4px;
+}
+
+.th-habit:hover {
+	background: var(--th-fill-hover);
 }
 
 .th-habit-row {
@@ -166,11 +240,12 @@
 	width: 11px;
 	height: 11px;
 	border-radius: 3px;
-	background: var(--th-surface);
+	background: var(--th-fill);
 }
 
 .th-cell.is-done {
 	background: var(--th-accent);
+	box-shadow: 0 0 5px var(--th-accent-glow);
 }
 
 .th-cell.is-today {
@@ -186,12 +261,13 @@
 	width: 7px;
 	height: 7px;
 	border-radius: 50%;
-	background: var(--th-surface);
+	background: var(--th-fill-strong);
 	flex: none;
 }
 
 .th-dot.is-done {
 	background: var(--th-accent);
+	box-shadow: 0 0 6px var(--th-accent-glow);
 }
 
 .th-dot.is-today {
@@ -206,10 +282,10 @@
 	margin-top: 12px;
 	padding-top: 12px;
 	padding-bottom: 4px;
-	border-top: 1px solid var(--th-border);
+	border-top: 1px solid var(--th-stroke);
 	overflow-x: auto;
 	scrollbar-width: thin;
-	scrollbar-color: var(--th-border) transparent;
+	scrollbar-color: var(--th-stroke) transparent;
 }
 .th-heatmap::-webkit-scrollbar {
 	height: 6px;
@@ -218,7 +294,7 @@
 	background: transparent;
 }
 .th-heatmap::-webkit-scrollbar-thumb {
-	background: var(--th-border);
+	background: var(--th-stroke);
 	border-radius: 3px;
 }
 .th-heatmap::-webkit-scrollbar-thumb:hover {
@@ -269,8 +345,8 @@
 
 .th-root .th-add input,
 .th-root .th-add select {
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 6px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -298,26 +374,35 @@
 	padding-right: 4px;
 }
 
-.th-root .th-add input:focus,
-.th-root .th-add select:focus {
-	border-color: var(--interactive-accent, var(--th-accent-bright));
-	box-shadow: none;
+.th-root input:focus,
+.th-root select:focus,
+.th-task-modal input:focus,
+.th-task-modal select:focus {
+	border-color: color-mix(in srgb, var(--th-accent) 70%, #ffffff);
+	box-shadow: var(--th-focus);
+	outline: none;
+}
+
+.th-root button:focus-visible,
+.th-task-modal button:focus-visible {
+	box-shadow: var(--th-focus);
+	outline: none;
 }
 
 .th-root .th-add-btn {
 	width: 25px;
 	height: 25px;
 	border-radius: 6px;
-	background: var(--interactive-accent, var(--th-accent));
-	color: var(--text-on-accent, var(--th-text));
+	background: var(--th-accent-fill);
+	color: var(--th-on-accent);
 	border: none;
 	cursor: pointer;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	padding: 0;
-	box-shadow: none;
-	transition: background 0.12s ease;
+	box-shadow: var(--th-highlight);
+	transition: box-shadow 0.12s ease;
 }
 
 .th-root .th-add-btn svg {
@@ -326,8 +411,8 @@
 }
 
 .th-root .th-add-btn:hover {
-	background: var(--interactive-accent-hover, var(--th-accent-bright));
-	color: var(--text-on-accent, var(--th-bg));
+	background: var(--th-accent-fill);
+	box-shadow: var(--th-highlight), var(--th-glow);
 }
 
 .th-group {
@@ -348,11 +433,11 @@
 }
 
 .th-group-overdue .th-group-title {
-	color: var(--th-overdue);
+	color: var(--th-danger);
 }
 
 .th-group-count {
-	background: var(--th-surface);
+	background: var(--th-fill-strong);
 	border-radius: 999px;
 	padding: 1px 8px;
 	font-size: 0.9em;
@@ -437,10 +522,10 @@
 	height: 16px;
 	min-width: 16px;
 	border-radius: 4px;
-	border: 1.5px solid var(--background-modifier-border, var(--th-border));
-	background: var(--th-bg2);
+	border: 1.5px solid var(--th-stroke);
+	background: var(--th-fill);
 	/* numero minimal e tenue */
-	color: color-mix(in srgb, var(--th-muted) 70%, var(--th-bg));
+	color: var(--th-faint);
 	font-family: var(--th-mono);
 	font-size: 0.68em;
 	font-weight: 400;
@@ -454,12 +539,13 @@
 	transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 .th-root .th-count:hover {
-	background: var(--background-modifier-hover);
+	background: var(--th-fill-hover);
 }
 .th-root .th-count.is-done {
-	background: var(--interactive-accent, var(--th-accent));
-	border-color: var(--interactive-accent, var(--th-accent));
-	color: var(--text-on-accent, var(--th-text));
+	background: var(--th-accent-fill);
+	border-color: transparent;
+	color: var(--th-on-accent);
+	box-shadow: var(--th-highlight), var(--th-glow);
 }
 
 /* gruppi (overdue, oggi…) e categorie collassabili */
@@ -492,12 +578,12 @@
 	text-transform: uppercase;
 	letter-spacing: 0.1em;
 	padding: 3px 0;
-	border-bottom: 1px solid var(--th-border);
+	border-bottom: 1px solid var(--th-stroke);
 	margin-bottom: 3px;
 }
 .th-subfolder {
 	margin: 3px 0 3px 8px;
-	border-left: 1px solid var(--th-border);
+	border-left: 1px solid var(--th-stroke);
 	padding-left: 8px;
 }
 .th-subfolder > summary {
@@ -510,7 +596,7 @@
 }
 
 .th-todo:hover {
-	background: var(--th-bg2);
+	background: var(--th-fill);
 }
 
 .th-todo.is-done .th-todo-text {
@@ -547,7 +633,7 @@
 }
 
 .th-due.is-overdue {
-	color: var(--th-overdue);
+	color: var(--th-danger);
 	font-weight: 700;
 }
 
@@ -568,7 +654,7 @@
 }
 
 .th-root .th-del:hover {
-	color: var(--th-overdue);
+	color: var(--th-danger);
 	opacity: 1;
 }
 
@@ -626,7 +712,7 @@
 
 .th-root .th-icon-btn:hover {
 	color: var(--th-text);
-	background: var(--background-modifier-hover);
+	background: var(--th-fill-hover);
 }
 
 .th-root .th-icon-btn svg,
@@ -658,17 +744,23 @@
 	width: 25px;
 	height: 25px;
 	flex: 0 0 auto;
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 6px;
 	padding: 0;
 }
 
 /* ---------- modal picker icone a griglia ---------- */
 
-.th-icon-modal {
+.modal.th-icon-modal {
 	width: 600px;
 	max-width: 90vw;
+	background: var(--th-glass-thick);
+	-webkit-backdrop-filter: var(--th-blur-thick);
+	backdrop-filter: var(--th-blur-thick);
+	border: 1px solid var(--th-stroke-strong);
+	border-radius: 16px;
+	box-shadow: var(--th-shadow-2);
 }
 
 .th-icon-top {
@@ -709,11 +801,12 @@
 	border-radius: 6px;
 	padding: 0;
 	cursor: pointer;
-	color: var(--text-normal);
+	color: var(--th-text);
 }
 
 .th-icon-tile:hover {
-	background: var(--background-modifier-hover);
+	background: var(--th-fill-hover);
+	color: var(--th-accent-bright);
 }
 
 .th-icon-tile svg {
@@ -737,7 +830,7 @@
 .th-icon-hovername {
 	font-family: var(--font-monospace);
 	font-size: 0.8em;
-	color: var(--text-normal);
+	color: var(--th-text);
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
@@ -745,7 +838,7 @@
 
 .th-icon-count {
 	font-size: 0.75em;
-	color: var(--text-muted);
+	color: var(--th-muted);
 	text-align: right;
 	flex: 0 0 auto;
 }
@@ -790,8 +883,8 @@
 .th-category-name-input {
 	font-family: var(--th-mono);
 	font-size: 0.75em;
-	background: var(--th-bg2);
-	border: 1px solid var(--th-border);
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 6px;
 	color: var(--th-text);
 	padding: 2px 6px;
@@ -799,7 +892,7 @@
 
 .th-category-body {
 	margin-left: 13px;
-	border-left: 1px solid var(--th-border);
+	border-left: 1px solid var(--th-stroke);
 	padding-left: 9px;
 }
 
@@ -821,10 +914,13 @@
 .th-cross-cell {
 	min-width: 0;
 	min-height: 0;
-	border: 1px solid var(--th-border);
-	border-radius: 10px;
+	border: 1px solid var(--th-stroke);
+	border-radius: 12px;
 	padding: 8px 12px 12px;
-	background: var(--th-bg);
+	background: var(--th-glass);
+	-webkit-backdrop-filter: var(--th-blur);
+	backdrop-filter: var(--th-blur);
+	box-shadow: var(--th-shadow-1);
 	overflow-y: auto;
 	overflow-x: hidden;
 }
@@ -850,8 +946,8 @@
 }
 
 .th-root .th-history-select {
-	background: var(--th-bg2);
-	border: 1px solid var(--th-border);
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 7px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -933,8 +1029,8 @@
 	height: 18px;
 	min-width: 18px;
 	border-radius: 4px;
-	border: 1px solid var(--background-modifier-border, var(--th-border));
-	background: var(--th-bg2);
+	border: 1px solid var(--th-stroke);
+	background: var(--th-fill);
 	color: var(--th-muted);
 	cursor: pointer;
 	padding: 0;
@@ -948,7 +1044,7 @@
 }
 
 .th-root .th-count-minus:hover {
-	color: var(--th-overdue);
+	color: var(--th-danger);
 }
 
 .th-hidden {
@@ -975,7 +1071,7 @@
 	gap: 9px;
 	margin-top: 4px;
 	padding-top: 8px;
-	border-top: 1px solid var(--th-border);
+	border-top: 1px solid var(--th-stroke);
 }
 
 .th-setting {
@@ -1006,8 +1102,8 @@
 	width: 26px;
 	height: 26px;
 	border-radius: 6px;
-	border: 1px solid var(--background-modifier-border, var(--th-border));
-	background: var(--th-bg2);
+	border: 1px solid var(--th-stroke);
+	background: var(--th-fill);
 	color: var(--th-text);
 	cursor: pointer;
 	font-size: 0.95em;
@@ -1020,7 +1116,7 @@
 }
 
 .th-root .th-step-btn:hover {
-	background: var(--background-modifier-hover);
+	background: var(--th-fill-hover);
 }
 
 .th-step-val {
@@ -1035,8 +1131,8 @@
 	width: 40px;
 	height: 23px;
 	border-radius: 999px;
-	border: 1px solid var(--background-modifier-border, var(--th-border));
-	background: var(--th-surface);
+	border: 1px solid var(--th-stroke);
+	background: var(--th-fill-strong);
 	position: relative;
 	cursor: pointer;
 	padding: 0;
@@ -1045,8 +1141,9 @@
 }
 
 .th-root .th-toggle.is-on {
-	background: var(--interactive-accent, var(--th-accent));
-	border-color: var(--interactive-accent, var(--th-accent));
+	background: var(--th-accent-fill);
+	border-color: transparent;
+	box-shadow: var(--th-highlight), var(--th-glow);
 }
 
 .th-toggle-knob {
@@ -1057,7 +1154,8 @@
 	height: 17px;
 	border-radius: 50%;
 	background: var(--th-text);
-	transition: left 0.15s ease;
+	box-shadow: 0 1px 3px rgba(6, 3, 16, 0.4);
+	transition: left 0.22s var(--th-ease);
 }
 
 .th-toggle.is-on .th-toggle-knob {
@@ -1074,6 +1172,7 @@
 
 .th-rem-chip {
 	background: var(--th-accent-soft);
+	border: 1px solid color-mix(in srgb, var(--th-accent) 40%, transparent);
 	color: var(--th-text);
 	border-radius: 999px;
 	padding: 2px 8px 2px 10px;
@@ -1092,7 +1191,7 @@
 }
 
 .th-rem-chip-x:hover {
-	color: var(--th-overdue);
+	color: var(--th-danger);
 }
 
 .th-rem-add {
@@ -1102,8 +1201,8 @@
 }
 
 .th-root .th-rem-input {
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 6px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -1116,8 +1215,8 @@
 	height: 26px;
 	border-radius: 6px;
 	border: none;
-	background: var(--interactive-accent, var(--th-accent));
-	color: var(--text-on-accent, var(--th-text));
+	background: var(--th-accent-fill);
+	color: var(--th-on-accent);
 	cursor: pointer;
 	padding: 0;
 	font-size: 1em;
@@ -1135,8 +1234,8 @@
 
 .th-root .th-swipe-tab {
 	flex: 1;
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 8px;
 	color: var(--th-muted);
 	font-family: var(--th-mono);
@@ -1147,9 +1246,10 @@
 }
 
 .th-root .th-swipe-tab.is-active {
-	background: var(--interactive-accent, var(--th-accent));
-	border-color: var(--interactive-accent, var(--th-accent));
-	color: var(--text-on-accent, var(--th-text));
+	background: var(--th-accent-soft);
+	border-color: color-mix(in srgb, var(--th-accent) 55%, transparent);
+	color: var(--th-text);
+	box-shadow: var(--th-highlight);
 }
 
 .th-swipe-track {
@@ -1227,8 +1327,8 @@
 .th-root .th-todo-rename {
 	flex: 1;
 	min-width: 0;
-	background: var(--th-bg2);
-	border: 1px solid var(--interactive-accent, var(--th-accent-bright));
+	background: var(--th-fill);
+	border: 1px solid var(--th-accent-bright);
 	border-radius: 6px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -1237,12 +1337,13 @@
 }
 
 .modal.th-task-modal {
-	background: color-mix(in srgb, var(--th-bg, #1e1e1e) 82%, transparent);
-	-webkit-backdrop-filter: blur(20px) saturate(1.2);
-	backdrop-filter: blur(20px) saturate(1.2);
-	border: 1px solid var(--th-border);
-	border-radius: 14px;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 20px 60px rgba(0, 0, 0, 0.45);
+	background: var(--th-glass-thick);
+	-webkit-backdrop-filter: var(--th-blur-thick);
+	backdrop-filter: var(--th-blur-thick);
+	border: 1px solid var(--th-stroke-strong);
+	border-radius: 16px;
+	box-shadow: var(--th-shadow-2);
+	color: var(--th-text);
 	width: 360px;
 	max-width: 92vw;
 }
@@ -1254,8 +1355,8 @@
 }
 .th-task-modal .th-tm-text {
 	width: 100%;
-	background: var(--th-bg2);
-	border: 1px solid var(--th-border);
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 8px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -1273,8 +1374,8 @@
 .th-task-modal .th-tm-date,
 .th-task-modal .th-tm-time,
 .th-task-modal .th-tm-prio {
-	background: var(--th-bg2);
-	border: 1px solid var(--th-border);
+	background: var(--th-fill);
+	border: 1px solid var(--th-stroke);
 	border-radius: 7px;
 	color: var(--th-text);
 	font-family: var(--th-mono);
@@ -1287,8 +1388,9 @@
 	gap: 8px;
 }
 .th-task-modal .th-tm-save {
-	background: var(--interactive-accent, var(--th-accent));
-	color: var(--text-on-accent, var(--th-text));
+	background: var(--th-accent-fill);
+	color: var(--th-on-accent);
+	box-shadow: var(--th-highlight);
 	border: none;
 	border-radius: 8px;
 	padding: 7px 16px;
@@ -1296,9 +1398,9 @@
 	font-family: var(--th-mono);
 }
 .th-task-modal .th-tm-cancel {
-	background: var(--th-surface);
+	background: var(--th-fill-strong);
 	color: var(--th-text);
-	border: 1px solid var(--th-border);
+	border: 1px solid var(--th-stroke);
 	border-radius: 8px;
 	padding: 7px 14px;
 	cursor: pointer;

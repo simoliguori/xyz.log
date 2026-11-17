@@ -71,7 +71,7 @@ class HabitWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(Tokens.bg.copy(alpha = bgAlpha / 100f)))
+                .background(ColorProvider(Tokens.widgetTint.copy(alpha = bgAlpha / 100f)))
                 .cornerRadius(24.dp)
                 .padding(16.dp)
         ) {
@@ -172,7 +172,7 @@ class HabitWidget : GlanceAppWidget() {
                         modifier = GlanceModifier.size(26.dp)
                     )
                     if (doneToday) {
-                        Text(text = "✓", style = TextStyle(color = ColorProvider(Tokens.text), fontSize = 13.sp))
+                        Text(text = "✓", style = TextStyle(color = ColorProvider(Tokens.onAccent), fontSize = 13.sp))
                     }
                 }
             }

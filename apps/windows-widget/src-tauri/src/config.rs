@@ -34,7 +34,7 @@ fn default_lang() -> String {
     "en".into()
 }
 fn default_accent() -> String {
-    "#44437a".into()
+    "#6c4fe0".into()
 }
 fn default_opacity() -> u32 {
     95

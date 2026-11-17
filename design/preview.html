@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Violet Glass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+/* Specimen of design/tokens.json — same values as the clients' --xl-* / --th-* */
+:root {
+	--ink: #0b0912;
+	--surface-solid: #151121;
+	--text: #eeebf7;
+	--muted: #a29bb8;
+	--faint: #6f6886;
+	--on-accent: #ffffff;
+	--accent: #6c4fe0;
+	--accent-bright: color-mix(in srgb, var(--accent) 55%, #ffffff);
+	--accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+	--accent-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+	--accent-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 82%, #ffffff), var(--accent));
+	--orchid: #c062e0;
+	--indigo: #4b57d6;
+	--danger: #e5708c;
+	--warning: #e8a46a;
+	--success: #7fb39f;
+	--glass-thin: rgba(30, 24, 54, 0.42);
+	--glass: rgba(24, 19, 44, 0.58);
+	--glass-thick: rgba(18, 14, 34, 0.78);
+	--blur-thin: blur(14px) saturate(1.5);
+	--blur: blur(22px) saturate(1.6);
+	--blur-thick: blur(30px) saturate(1.6);
+	--stroke: rgba(211, 200, 255, 0.12);
+	--stroke-strong: rgba(211, 200, 255, 0.22);
+	--highlight: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+	--fill: rgba(211, 200, 255, 0.06);
+	--fill-hover: rgba(211, 200, 255, 0.1);
+	--shadow-1: var(--highlight), 0 8px 24px rgba(6, 3, 16, 0.35);
+	--shadow-2: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 24px 70px rgba(6, 3, 16, 0.6);
+	--glow: 0 0 12px var(--accent-glow);
+	--focus: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+	--ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--mono: "Roboto Mono", ui-monospace, monospace;
+	--head: "NType82-Headline", "Space Grotesk", system-ui, sans-serif;
+	color-scheme: dark;
+	accent-color: var(--accent);
+}
+@media (prefers-reduced-transparency: reduce) {
+	:root { --glass-thin: var(--surface-solid); --glass: var(--surface-solid); --glass-thick: var(--surface-solid); --blur-thin: none; --blur: none; --blur-thick: none; }
+}
+* { box-sizing: border-box; }
+html { background: var(--ink); }
+body {
+	margin: 0;
+	min-height: 100vh;
+	font-family: var(--mono);
+	font-size: 13px;
+	color: var(--text);
+	background:
+		radial-gradient(60% 40% at 8% 0%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 70%),
+		radial-gradient(50% 40% at 100% 100%, color-mix(in srgb, var(--orchid) 26%, transparent), transparent 70%),
+		radial-gradient(45% 30% at 85% 10%, color-mix(in srgb, var(--indigo) 22%, transparent), transparent 72%),
+		var(--ink);
+}
+::selection { background: var(--accent-soft); }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 20px; }
+h1, h2, h3 { font-family: var(--head); font-weight: 400; margin: 0; }
+h1 { font-size: 34px; letter-spacing: 0.01em; }
+h2 { font-size: 15px; color: var(--accent-bright); margin-bottom: 14px; }
+p { margin: 0; color: var(--muted); line-height: 1.6; }
+.label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+code { font-family: var(--mono); font-size: 11px; color: var(--accent-bright); }
+
+/* materials */
+.glass { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border: 1px solid var(--stroke); box-shadow: var(--shadow-1); border-radius: 12px; padding: 18px; }
+.glass.thin { background: var(--glass-thin); -webkit-backdrop-filter: var(--blur-thin); backdrop-filter: var(--blur-thin); box-shadow: var(--highlight); }
+.glass.thick { background: var(--glass-thick); -webkit-backdrop-filter: var(--blur-thick); backdrop-filter: var(--blur-thick); border-color: var(--stroke-strong); box-shadow: var(--shadow-2); border-radius: 16px; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.logo { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-fill); box-shadow: var(--highlight), var(--glow); display: grid; place-items: center; }
+.picker { display: flex; align-items: center; gap: 10px; }
+.picker input[type=color] { width: 36px; height: 28px; border: 1px solid var(--stroke); border-radius: 8px; background: var(--fill); padding: 2px; cursor: pointer; }
+
+.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.materials { position: relative; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding: 26px; border-radius: 16px; overflow: hidden; border: 1px solid var(--stroke); }
+.materials::before { content: ""; position: absolute; inset: 0; z-index: -1; background:
+	radial-gradient(circle at 20% 35%, var(--accent) 0 14%, transparent 15%),
+	radial-gradient(circle at 62% 70%, var(--orchid) 0 11%, transparent 12%),
+	radial-gradient(circle at 88% 25%, var(--indigo) 0 9%, transparent 10%),
+	repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0 2px, transparent 2px 14px), var(--ink); }
+.materials { isolation: isolate; }
+.materials .glass { min-height: 120px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; }
+
+.swatches { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
+.sw { aspect-ratio: 1 / 1.3; border-radius: 6px; display: flex; align-items: flex-end; padding: 4px; font-size: 9px; color: rgba(255,255,255,.75); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.sw.light { color: rgba(11,9,18,.7); }
+.sw.main { outline: 2px solid var(--text); outline-offset: 2px; }
+.rows { display: grid; gap: 8px; margin-top: 14px; }
+.row { display: flex; align-items: center; gap: 10px; }
+.chipc { width: 22px; height: 22px; border-radius: 6px; flex: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.row span:last-child { margin-left: auto; color: var(--faint); font-size: 11px; }
+
+/* components */
+.tabs { display: flex; gap: 4px; }
+.tab { font: 12px var(--mono); color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 5px 10px; cursor: pointer; transition: background .12s ease; }
+.tab:hover { background: var(--fill); }
+.tab.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); box-shadow: var(--highlight); }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.btn { font: 12px var(--mono); border-radius: 8px; padding: 7px 14px; cursor: pointer; border: 1px solid var(--stroke); background: var(--fill); color: var(--text); transition: box-shadow .12s ease, border-color .12s ease, background .12s ease; }
+.btn:hover { border-color: var(--accent-bright); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; box-shadow: var(--highlight); }
+.btn.primary:hover { box-shadow: var(--highlight), var(--glow); }
+.btn.danger { color: var(--danger); }
+.btn.danger:hover { background: var(--danger); color: #fff; border-color: transparent; }
+button:focus-visible, input:focus { outline: none; box-shadow: var(--focus); }
+input.text { font: 12px var(--mono); color: var(--text); background: var(--fill); border: 1px solid var(--stroke); border-radius: 6px; padding: 6px 8px; width: 100%; transition: border-color .12s ease, box-shadow .12s ease; }
+input.text:focus { border-color: color-mix(in srgb, var(--accent) 70%, #fff); }
+input.text::placeholder { color: var(--faint); }
+
+.check { width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1.5px solid var(--accent-bright); background: transparent; display: grid; place-items: center; cursor: pointer; padding: 0; transition: background .12s ease, box-shadow .12s ease; }
+.check svg { width: 11px; height: 11px; opacity: 0; }
+.check:hover { background: var(--fill-hover); box-shadow: 0 0 8px var(--accent-glow); }
+.check.done { background: var(--accent-fill); border-color: transparent; box-shadow: var(--highlight), var(--glow); }
+.check.done svg { opacity: 1; }
+.pop { animation: pop .3s ease; }
+@keyframes pop { 40% { transform: scale(1.28); } }
+.toggle { width: 40px; height: 23px; border-radius: 999px; border: 1px solid var(--stroke); background: var(--fill-hover); position: relative; cursor: pointer; padding: 0; flex: none; }
+.toggle i { position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: var(--text); box-shadow: 0 1px 3px rgba(6,3,16,.4); transition: left .22s var(--ease); }
+.toggle.on { background: var(--accent-fill); border-color: transparent; box-shadow: var(--highlight), var(--glow); }
+.toggle.on i { left: 19px; }
+.chip { font-size: 11px; color: var(--accent-bright); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; padding: 3px 10px; box-shadow: var(--highlight); }
+
+.task { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
+.task:hover { background: var(--fill); }
+.task .t { flex: 1; }
+.task.done .t { color: var(--muted); text-decoration: line-through; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.due { color: var(--muted); font-size: 11px; }
+.due.over { color: var(--danger); font-weight: 700; }
+.group { margin: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
+.count { background: var(--fill-hover); border-radius: 999px; padding: 0 7px; font-size: 10px; }
+
+.habit { display: flex; align-items: center; gap: 8px; background: var(--fill); border: 1px solid var(--stroke); border-radius: 8px; padding: 5px 8px; margin-bottom: 6px; font-size: 12px; }
+.streak { color: var(--accent-bright); font-weight: 700; font-size: 11px; }
+.heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 10px); gap: 3px; margin-top: 12px; justify-content: end; }
+.cell { width: 10px; height: 10px; border-radius: 3px; background: var(--fill); }
+.cell.l1 { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.cell.l2 { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.cell.l3 { background: color-mix(in srgb, var(--accent) 80%, transparent); }
+.cell.l4 { background: var(--accent); box-shadow: 0 0 5px var(--accent-glow); }
+.cell.today { outline: 1.5px solid var(--accent-bright); outline-offset: 1px; }
+
+.type > div { display: flex; align-items: baseline; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--stroke); }
+.type > div:last-child { border-bottom: 0; }
+.type .k { width: 72px; flex: none; color: var(--faint); font-size: 11px; }
+
+.motion .bar { height: 6px; border-radius: 999px; background: var(--fill); overflow: hidden; margin: 8px 0 14px; }
+.motion .bar i { display: block; height: 100%; width: 30%; border-radius: inherit; background: var(--accent-fill); box-shadow: var(--glow); animation: slide 1.6s var(--ease) infinite alternate; }
+@keyframes slide { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) { .motion .bar i, .pop { animation: none; } }
+
+.modal-demo { position: relative; border-radius: 16px; overflow: hidden; padding: 28px 16px; display: grid; place-items: center; isolation: isolate; border: 1px solid var(--stroke); }
+.modal-demo::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(6, 3, 16, .45); }
+.modal-demo .glass.thick { width: min(340px, 100%); display: grid; gap: 12px; }
+.modal-demo .bgtext { position: absolute; inset: 0; z-index: -2; padding: 14px; color: var(--muted); font-size: 12px; line-height: 2; overflow: hidden; }
+@media (max-width: 560px) { .swatches { grid-template-columns: repeat(6, 1fr); } h1 { font-size: 28px; } }
+</style>
+</head>
+<body>
+<main>
+	<header class="glass thin top">
+		<div class="brand">
+			<div class="logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+			<div>
+				<h1>Violet Glass</h1>
+				<p>The xyz.log design language — specimen of <code>design/tokens.json</code></p>
+			</div>
+		</div>
+		<label class="picker"><span class="label">Accent</span><input type="color" id="accent" value="#6c4fe0" aria-label="Accent color" /><button class="btn" id="reset" type="button">Reset</button></label>
+	</header>
+
+	<section class="glass">
+		<h2>Materials</h2>
+		<div class="materials">
+			<div class="glass thin"><strong>Thin</strong><span class="label">bars · chrome</span><code>blur 14 · .42</code></div>
+			<div class="glass"><strong>Regular</strong><span class="label">tiles · cards</span><code>blur 22 · .58</code></div>
+			<div class="glass thick"><strong>Thick</strong><span class="label">modals · settings</span><code>blur 30 · .78</code></div>
+		</div>
+		<p style="margin-top:12px">Tint + backdrop blur + 1px hairline + lit top edge. Under reduced transparency the same tokens resolve to a solid surface.</p>
+	</section>
+
+	<div class="grid">
+		<section class="glass">
+			<h2>Violet scale</h2>
+			<div class="swatches" id="scale"></div>
+			<div class="rows">
+				<div class="row"><i class="chipc" style="background:var(--accent)"></i>accent<span>user / theme</span></div>
+				<div class="row"><i class="chipc" style="background:var(--accent-bright)"></i>accentBright<span>mix 55% white</span></div>
+				<div class="row"><i class="chipc" style="background:var(--accent-soft)"></i>accentSoft<span>22% alpha</span></div>
+				<div class="row"><i class="chipc" style="background:var(--accent-fill);box-shadow:var(--glow)"></i>accentFill + glow<span>gradient</span></div>
+			</div>
+		</section>
+		<section class="glass">
+			<h2>Ink, text, semantic</h2>
+			<div class="rows" style="margin-top:0">
+				<div class="row"><i class="chipc" style="background:#0b0912"></i>canvas<span>#0b0912</span></div>
+				<div class="row"><i class="chipc" style="background:var(--text)"></i>text<span>#eeebf7</span></div>
+				<div class="row"><i class="chipc" style="background:var(--muted)"></i><span style="margin:0;color:var(--muted);font-size:13px">textMuted</span><span>#a29bb8</span></div>
+				<div class="row"><i class="chipc" style="background:var(--faint)"></i><span style="margin:0;color:var(--faint);font-size:13px">textFaint</span><span>#6f6886</span></div>
+				<div class="row"><i class="chipc" style="background:var(--danger)"></i>danger<span>#e5708c</span></div>
+				<div class="row"><i class="chipc" style="background:var(--warning)"></i>warning<span>#e8a46a</span></div>
+				<div class="row"><i class="chipc" style="background:var(--success)"></i>success<span>#7fb39f</span></div>
+				<div class="row"><i class="chipc" style="background:var(--orchid)"></i>orchid · <i class="chipc" style="background:var(--indigo)"></i>indigo<span>aurora only</span></div>
+			</div>
+		</section>
+	</div>
+
+	<div class="grid">
+		<section class="glass">
+			<h2>Tasks</h2>
+			<div class="tabs"><button class="tab on">Today</button><button class="tab">Habits</button><button class="tab">Tasks</button></div>
+			<div style="display:flex;gap:6px;margin-top:12px"><input class="text" placeholder="New task…" /><button class="btn primary" aria-label="Add">+</button></div>
+			<div class="group label">Today <span class="count">2</span></div>
+			<div class="task"><button class="check" aria-label="Complete"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><i class="dot" style="background:var(--accent-bright)"></i><span class="t">Reply to emails</span><span class="due">18:00</span></div>
+			<div class="task done"><button class="check done" aria-label="Completed"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><i class="dot" style="background:var(--warning)"></i><span class="t">Buy the gift</span><span class="due">done</span></div>
+			<div class="group label" style="color:var(--danger)">Overdue <span class="count">1</span></div>
+			<div class="task"><button class="check" aria-label="Complete"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><i class="dot" style="background:var(--danger)"></i><span class="t">Pay the bill</span><span class="due over">14 Nov</span></div>
+		</section>
+		<section class="glass">
+			<h2>Habits</h2>
+			<div class="habit"><button class="check done" aria-label="Done"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><span style="flex:1;color:var(--muted);text-decoration:line-through">Meditation</span><span class="streak">12×</span></div>
+			<div class="habit"><button class="check" aria-label="Do"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><span style="flex:1">Reading</span><span class="streak">3×</span></div>
+			<div class="heat" id="heat" aria-label="Heatmap sample"></div>
+			<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px">
+				<span class="chip">09:00</span><span class="chip">21:30</span>
+				<span style="flex:1"></span>
+				<span class="label">Reminders</span><button class="toggle on" aria-label="Toggle"><i></i></button>
+			</div>
+		</section>
+	</div>
+
+	<div class="grid">
+		<section class="glass">
+			<h2>Buttons &amp; focus</h2>
+			<p>Primary = accent fill, secondary = fill, danger stays quiet until hovered. Every control shares one focus ring.</p>
+			<div class="btns"><button class="btn primary">Save</button><button class="btn">Cancel</button><button class="btn danger">Unlink</button></div>
+		</section>
+		<section class="modal-demo">
+			<div class="bgtext">- [ ] call the dentist 📅 2026-11-19<br>- [x] buy the gift ✅ 2026-11-17<br>- [ ] pay the bill 📅 2026-11-14 ⏫<br>- [ ] lidar prototype<br>&nbsp;&nbsp;description on indented lines<br>- [ ] undated idea</div>
+			<div class="glass thick">
+				<h3 style="color:var(--accent-bright);font-size:18px">Edit task</h3>
+				<input class="text" value="Call the dentist" />
+				<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn">Cancel</button><button class="btn primary">Save</button></div>
+			</div>
+		</section>
+	</div>
+
+	<div class="grid">
+		<section class="glass type">
+			<h2>Typography</h2>
+			<div><span class="k">display</span><span style="font:30px var(--head)">xyz.log</span></div>
+			<div><span class="k">title</span><span style="font:18px var(--head)">Tuesday 17 November</span></div>
+			<div><span class="k">heading</span><span style="font:14px var(--head);color:var(--accent-bright)">Habits</span></div>
+			<div><span class="k">body</span><span style="font-size:12px">Call the dentist</span></div>
+			<div><span class="k">caption</span><span style="font-size:11px;color:var(--muted)">19 Nov 15:30</span></div>
+			<div><span class="k">label</span><span class="label">Next 7 days</span></div>
+		</section>
+		<section class="glass motion">
+			<h2>Shape &amp; motion</h2>
+			<p>One curve: <code>cubic-bezier(0.22, 1, 0.36, 1)</code> — 120ms hover · 220ms state · 450ms+ entrances.</p>
+			<div class="bar"><i></i></div>
+			<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+				<div style="width:28px;height:28px;border-radius:4px;background:var(--fill);border:1px solid var(--stroke)"></div>
+				<div style="width:34px;height:34px;border-radius:6px;background:var(--fill);border:1px solid var(--stroke)"></div>
+				<div style="width:40px;height:40px;border-radius:8px;background:var(--fill);border:1px solid var(--stroke)"></div>
+				<div style="width:48px;height:48px;border-radius:12px;background:var(--fill);border:1px solid var(--stroke)"></div>
+				<div style="width:56px;height:56px;border-radius:16px;background:var(--fill);border:1px solid var(--stroke)"></div>
+				<div style="width:64px;height:64px;border-radius:24px;background:var(--fill);border:1px solid var(--stroke)"></div>
+			</div>
+			<p style="margin-top:10px"><code>4 · 6 · 8 · 12 · 16 · 24</code></p>
+		</section>
+	</div>
+</main>
+<script>
+const scale = { 50: "#f4f1ff", 100: "#e9e3ff", 200: "#d3c8ff", 300: "#b7a6fb", 400: "#977ff3", 500: "#7d62ea", 600: "#6c4fe0", 700: "#5639b8", 800: "#3f2a8a", 900: "#2a1d5e", 950: "#171033" };
+const sc = document.getElementById("scale");
+for (const [k, v] of Object.entries(scale)) {
+	const d = document.createElement("div");
+	d.className = "sw" + (+k <= 300 ? " light" : "") + (k === "600" ? " main" : "");
+	d.style.background = v;
+	d.title = v;
+	d.textContent = k;
+	sc.appendChild(d);
+}
+const heat = document.getElementById("heat");
+let seed = 7;
+const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+for (let i = 0; i < 7 * 18; i++) {
+	const c = document.createElement("i");
+	const r = rnd();
+	c.className = "cell" + (r > 0.82 ? " l4" : r > 0.62 ? " l3" : r > 0.44 ? " l2" : r > 0.3 ? " l1" : "") + (i === 7 * 18 - 3 ? " today l4" : "");
+	heat.appendChild(c);
+}
+document.querySelectorAll(".check").forEach((b) => b.addEventListener("click", () => {
+	b.classList.toggle("done");
+	b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
+}));
+document.querySelectorAll(".toggle").forEach((b) => b.addEventListener("click", () => b.classList.toggle("on")));
+document.querySelectorAll(".tabs .tab").forEach((t) => t.addEventListener("click", () => {
+	document.querySelectorAll(".tabs .tab").forEach((x) => x.classList.toggle("on", x === t));
+}));
+const picker = document.getElementById("accent");
+picker.addEventListener("input", () => document.documentElement.style.setProperty("--accent", picker.value));
+document.getElementById("reset").addEventListener("click", () => { picker.value = "#6c4fe0"; document.documentElement.style.removeProperty("--accent"); });
+</script>
+</body>
+</html>

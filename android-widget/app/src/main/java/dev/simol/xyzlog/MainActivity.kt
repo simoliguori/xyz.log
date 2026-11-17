@@ -71,6 +71,8 @@ import dev.simol.xyzlog.widget.RefreshWorker
 import dev.simol.xyzlog.widget.TodoWidget
 import dev.simol.xyzlog.widget.Tokens
 import dev.simol.xyzlog.widget.accentFromHex
+import dev.simol.xyzlog.widget.aurora
+import dev.simol.xyzlog.widget.glass
 import dev.simol.xyzlog.widget.headlineFontFamily
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -82,6 +84,7 @@ import kotlinx.coroutines.withContext
 private val DarkColors = darkColorScheme(
     primary = Tokens.accentBright,
     onPrimary = Tokens.bg,
+    surfaceVariant = Tokens.glassThick,
     secondary = Tokens.accent,
     background = Tokens.bg,
     onBackground = Tokens.text,
@@ -171,7 +174,7 @@ private fun MainScreen(initialHabitId: String?) {
 
     val pager = rememberPagerState(pageCount = { 2 })
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().aurora(accent)) {
         // header with date + tabs
         val today = LocalDate.now()
         Row(
@@ -238,7 +241,11 @@ private fun TabsRow(current: Int, accent: Accent, serif: FontFamily, onSelect: (
                 modifier = Modifier
                     .weight(1f)
                     .clickable { onSelect(i) }
-                    .background(if (active) accent.base else Tokens.bg2, RoundedCornerShape(10.dp))
+                    .glass(
+                        radius = 10.dp,
+                        tint = if (active) accent.soft else Tokens.bg2,
+                        stroke = if (active) accent.base.copy(alpha = 0.55f) else Tokens.border,
+                    )
                     .padding(vertical = 9.dp),
             )
         }
@@ -308,7 +315,7 @@ private fun HabitRow(
                     }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
-                Text(label, color = if (done) Tokens.text else Tokens.muted, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Text(label, color = if (done) Tokens.onAccent else Tokens.faint, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             }
             if (countToday > 0) {
                 Spacer(Modifier.width(4.dp))
@@ -328,7 +335,7 @@ private fun HabitRow(
                     .clickable { act { toggleHabit(habit.id, today) } },
                 contentAlignment = Alignment.Center,
             ) {
-                if (done) Text("✓", color = Tokens.text, fontSize = 14.sp)
+                if (done) Text("✓", color = Tokens.onAccent, fontSize = 14.sp)
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -361,7 +368,7 @@ private fun HabitRow(
 private fun HabitSettings(habit: Habit, accent: Accent, act: (suspend VaultRepository.() -> Unit) -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Tokens.bg2, RoundedCornerShape(10.dp))
+            .glass(radius = 12.dp)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -371,7 +378,7 @@ private fun HabitSettings(habit: Habit, accent: Accent, act: (suspend VaultRepos
             Switch(
                 checked = habit.countable,
                 onCheckedChange = { on -> act { setHabitFields(habit.id, mapOf("countable" to if (on) "true" else "")) } },
-                colors = SwitchDefaults.colors(checkedTrackColor = accent.base, checkedThumbColor = Tokens.text),
+                colors = SwitchDefaults.colors(checkedTrackColor = accent.base, checkedThumbColor = Tokens.onAccent),
             )
         }
         StepperRow("Every N days", habit.cadence) { v -> act { setHabitFields(habit.id, mapOf("cadence" to if (v == 1) "" else v.toString())) } }
@@ -421,7 +428,7 @@ private fun RemindersEditor(habit: Habit, accent: Accent, act: (suspend VaultRep
                         newTime = ""
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.text),
+                colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.onAccent),
             ) { Text("+", fontFamily = FontFamily.Monospace) }
         }
     }
@@ -510,11 +517,11 @@ private fun SettingsSheet(
     val context = LocalContext.current
 
     Column(
-        Modifier.fillMaxWidth().padding(16.dp).background(Tokens.bg2, RoundedCornerShape(12.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().padding(16.dp).glass(radius = 16.dp, tint = Tokens.glassThick, stroke = Tokens.borderStrong).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(if (treeConfigured) "Vault connected ✓" else "No vault configured.", color = if (treeConfigured) accent.bright else Tokens.overdue, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-        Button(onClick = onPick, colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.text)) {
+        Button(onClick = onPick, colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.onAccent)) {
             Text("Pick the vault folder", fontFamily = FontFamily.Monospace)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -522,7 +529,7 @@ private fun SettingsSheet(
             Switch(
                 checked = notif,
                 onCheckedChange = { on -> notif = on; prefs.notificationsEnabled = on; NotificationScheduler.scheduleNext(context) },
-                colors = SwitchDefaults.colors(checkedTrackColor = accent.base, checkedThumbColor = Tokens.text),
+                colors = SwitchDefaults.colors(checkedTrackColor = accent.base, checkedThumbColor = Tokens.onAccent),
             )
         }
         Text("Widget background opacity: ${alpha.toInt()}%", color = Tokens.text, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
@@ -565,7 +572,7 @@ private fun AddRow(value: String, onValue: (String) -> Unit, placeholder: String
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.text)) {
+        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors(containerColor = accent.base, contentColor = Tokens.onAccent)) {
             Text("+", fontFamily = FontFamily.Monospace, fontSize = 18.sp)
         }
     }

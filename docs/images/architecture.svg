@@ -5,37 +5,37 @@
   text{font-family:'Roboto Mono',ui-monospace,monospace;}
   .h{font-family:'Space Grotesk','Segoe UI',system-ui,sans-serif;}
 
-    .pulse{filter:drop-shadow(0 0 3px #8887c5)}
+    .pulse{filter:drop-shadow(0 0 3px #ae9eee)}
     .fade{opacity:0;animation:fi 1s ease-out forwards}
     @keyframes fi{to{opacity:1}}</style>
-  <rect width="880" height="440" rx="16" fill="#1a1a1a"/>
-  <text x="440" y="46" text-anchor="middle" class="h" font-size="22" font-weight="600" fill="#dcdcdc">one folder of markdown, every device</text>
-  <text x="440" y="70" text-anchor="middle" font-size="12" fill="#8f8f96">no database · no account · it syncs however your vault already syncs</text>
+  <rect width="880" height="440" rx="16" fill="#151121"/>
+  <text x="440" y="46" text-anchor="middle" class="h" font-size="22" font-weight="600" fill="#eeebf7">one folder of markdown, every device</text>
+  <text x="440" y="70" text-anchor="middle" font-size="12" fill="#a29bb8">no database · no account · it syncs however your vault already syncs</text>
 
   <!-- store -->
-  <rect x="240" y="104" width="400" height="92" rx="14" fill="#1e1e1e" stroke="#44437a" stroke-width="1.5"/>
-  <text x="440" y="134" text-anchor="middle" font-size="12" fill="#8887c5">Vault / synced folder</text>
-  <text x="440" y="162" text-anchor="middle" class="h" font-size="15" font-weight="500" fill="#dcdcdc">Habits.md · Habit&#160;Log.md · Todo.md</text>
-  <text x="440" y="182" text-anchor="middle" font-size="10.5" fill="#8f8f96">plain text you can read, edit and grep</text>
+  <rect x="240" y="104" width="400" height="92" rx="14" fill="#110e1b" stroke="#6c4fe0" stroke-width="1.5"/>
+  <text x="440" y="134" text-anchor="middle" font-size="12" fill="#ae9eee">Vault / synced folder</text>
+  <text x="440" y="162" text-anchor="middle" class="h" font-size="15" font-weight="500" fill="#eeebf7">Habits.md · Habit&#160;Log.md · Todo.md</text>
+  <text x="440" y="182" text-anchor="middle" font-size="10.5" fill="#a29bb8">plain text you can read, edit and grep</text>
 
-  <path d="M440 196 L440 250 L160 250 L160 312" fill="none" stroke="#34343a" stroke-width="1.5"/><path d="M440 196 L440 250 L440 250 L440 312" fill="none" stroke="#34343a" stroke-width="1.5"/><path d="M440 196 L440 250 L720 250 L720 312" fill="none" stroke="#34343a" stroke-width="1.5"/>
-  <circle r="3.5" fill="#8887c5" class="pulse"><animateMotion dur="2.4s" begin="0s" repeatCount="indefinite" path="M440 196 L440 250 L160 250 L160 312"/></circle><circle r="3.5" fill="#8887c5" class="pulse"><animateMotion dur="2.4s" begin="0.5s" repeatCount="indefinite" path="M440 196 L440 250 L440 250 L440 312"/></circle><circle r="3.5" fill="#8887c5" class="pulse"><animateMotion dur="2.4s" begin="1s" repeatCount="indefinite" path="M440 196 L440 250 L720 250 L720 312"/></circle>
+  <path d="M440 196 L440 250 L160 250 L160 312" fill="none" stroke="#2e2843" stroke-width="1.5"/><path d="M440 196 L440 250 L440 250 L440 312" fill="none" stroke="#2e2843" stroke-width="1.5"/><path d="M440 196 L440 250 L720 250 L720 312" fill="none" stroke="#2e2843" stroke-width="1.5"/>
+  <circle r="3.5" fill="#ae9eee" class="pulse"><animateMotion dur="2.4s" begin="0s" repeatCount="indefinite" path="M440 196 L440 250 L160 250 L160 312"/></circle><circle r="3.5" fill="#ae9eee" class="pulse"><animateMotion dur="2.4s" begin="0.5s" repeatCount="indefinite" path="M440 196 L440 250 L440 250 L440 312"/></circle><circle r="3.5" fill="#ae9eee" class="pulse"><animateMotion dur="2.4s" begin="1s" repeatCount="indefinite" path="M440 196 L440 250 L720 250 L720 312"/></circle>
   
-      <rect x="60" y="312" width="200" height="88" rx="12" fill="#262626" stroke="#34343a"/>
-      <text x="80" y="346" class="h" font-size="15" font-weight="600" fill="#dcdcdc">Obsidian plugin</text>
-      <text x="80" y="368" font-size="11" fill="#8f8f96">desktop + mobile</text>
-      <circle cx="82" cy="386" r="3.5" fill="#8887c5"/>
-      <text x="94" y="390" font-size="10.5" fill="#8f8f96">live</text>
-      <rect x="340" y="312" width="200" height="88" rx="12" fill="#262626" stroke="#34343a"/>
-      <text x="360" y="346" class="h" font-size="15" font-weight="600" fill="#dcdcdc">Windows widget</text>
-      <text x="360" y="368" font-size="11" fill="#8f8f96">always-on gadget</text>
-      <circle cx="362" cy="386" r="3.5" fill="#8887c5"/>
-      <text x="374" y="390" font-size="10.5" fill="#8f8f96">live</text>
-      <rect x="620" y="312" width="200" height="88" rx="12" fill="#262626" stroke="#34343a"/>
-      <text x="640" y="346" class="h" font-size="15" font-weight="600" fill="#dcdcdc">Android app</text>
-      <text x="640" y="368" font-size="11" fill="#8f8f96">home-screen widgets</text>
-      <circle cx="642" cy="386" r="3.5" fill="#8887c5"/>
-      <text x="654" y="390" font-size="10.5" fill="#8f8f96">live</text>
+      <rect x="60" y="312" width="200" height="88" rx="12" fill="#1a1530" stroke="#2e2843"/>
+      <text x="80" y="346" class="h" font-size="15" font-weight="600" fill="#eeebf7">Obsidian plugin</text>
+      <text x="80" y="368" font-size="11" fill="#a29bb8">desktop + mobile</text>
+      <circle cx="82" cy="386" r="3.5" fill="#ae9eee"/>
+      <text x="94" y="390" font-size="10.5" fill="#a29bb8">live</text>
+      <rect x="340" y="312" width="200" height="88" rx="12" fill="#1a1530" stroke="#2e2843"/>
+      <text x="360" y="346" class="h" font-size="15" font-weight="600" fill="#eeebf7">Windows widget</text>
+      <text x="360" y="368" font-size="11" fill="#a29bb8">always-on gadget</text>
+      <circle cx="362" cy="386" r="3.5" fill="#ae9eee"/>
+      <text x="374" y="390" font-size="10.5" fill="#a29bb8">live</text>
+      <rect x="620" y="312" width="200" height="88" rx="12" fill="#1a1530" stroke="#2e2843"/>
+      <text x="640" y="346" class="h" font-size="15" font-weight="600" fill="#eeebf7">Android app</text>
+      <text x="640" y="368" font-size="11" fill="#a29bb8">home-screen widgets</text>
+      <circle cx="642" cy="386" r="3.5" fill="#ae9eee"/>
+      <text x="654" y="390" font-size="10.5" fill="#a29bb8">live</text>
 
-  <text x="440" y="426" text-anchor="middle" font-size="11" fill="#8f8f96">shared parser &amp; view-model (packages/core) keep every client in step</text>
+  <text x="440" y="426" text-anchor="middle" font-size="11" fill="#a29bb8">shared parser &amp; view-model (packages/core) keep every client in step</text>
 </svg>

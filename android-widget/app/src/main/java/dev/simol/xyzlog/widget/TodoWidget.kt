@@ -72,7 +72,7 @@ class TodoWidget : GlanceAppWidget() {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(Tokens.bg.copy(alpha = bgAlpha / 100f)))
+                .background(ColorProvider(Tokens.widgetTint.copy(alpha = bgAlpha / 100f)))
                 .cornerRadius(24.dp)
                 .padding(16.dp)
         ) {

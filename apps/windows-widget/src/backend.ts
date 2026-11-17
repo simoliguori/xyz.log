@@ -41,7 +41,7 @@ export interface Backend {
 const DEFAULT_CONFIG = (): AppConfig => ({
 	folder: "",
 	lang: "en",
-	accent: "#44437a",
+	accent: "#6c4fe0",
 	opacity: 95,
 	pinned: false,
 	autostart: true,
