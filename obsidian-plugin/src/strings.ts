@@ -16,7 +16,7 @@ export function locale(): string {
 /** Static strings: key → { en, it }. */
 const S = {
 	habits: { en: "Habits", it: "Abitudini" },
-	todos: { en: "To-do", it: "Todo" },
+	todos: { en: "Tasks", it: "Task" },
 	tasks: { en: "Tasks", it: "Task" },
 	history: { en: "History", it: "Cronologia" },
 	today: { en: "Today", it: "Oggi" },
@@ -33,6 +33,10 @@ const S = {
 	later: { en: "Later", it: "Più avanti" },
 	noDate: { en: "No date", it: "Senza data" },
 	renameCategory: { en: "Rename category", it: "Rinomina categoria" },
+	changeIcon: { en: "Change icon", it: "Cambia icona" },
+	dragToReorder: { en: "Drag to reorder", it: "Trascina per riordinare" },
+	attachMedia: { en: "Attach media…", it: "Allega media…" },
+	removeMedia: { en: "Remove", it: "Rimuovi" },
 	chooseIcon: { en: "Choose an icon (optional)", it: "Scegli un'icona (opzionale)" },
 	searchIcon: { en: "Search an icon…", it: "Cerca un'icona…" },
 	none: { en: "None", it: "Nessuna" },
@@ -73,6 +77,17 @@ const S = {
 	},
 	setLangName: { en: "Language", it: "Lingua" },
 	setLangDesc: { en: "Interface language.", it: "Lingua dell'interfaccia." },
+	setOverdueName: { en: "Overdue tasks on top", it: "Attività in ritardo in cima" },
+	setOverdueDesc: {
+		en: "Pin overdue tasks into a block above everything else in the task list.",
+		it: "Fissa le attività in ritardo in un blocco sopra tutto il resto nella lista.",
+	},
+	setDayEndName: { en: "End of day", it: "Fine giornata" },
+	setDayEndDesc: {
+		en: "The after-midnight time the day ends for habits and bad habits, as HH:mm (00:00 = midnight). A habit ticked before this time still counts for the previous day.",
+		it: "L'orario dopo mezzanotte in cui finisce il giorno per abitudini e vizi, come HH:mm (00:00 = mezzanotte). Un'abitudine segnata prima di quest'ora conta ancora per il giorno precedente.",
+	},
+	credit: { en: "created by eccerobot", it: "creato da eccerobot" },
 	// import TickTick
 	setImportName: { en: "Import from TickTick", it: "Importa da TickTick" },
 	setImportDesc: {
@@ -93,6 +108,15 @@ const S = {
 	// commands / ribbon
 	openTracker: { en: "Open xyz.log", it: "Apri xyz.log" },
 	insertBlock: { en: "Insert xyz.log block", it: "Inserisci blocco xyz.log" },
+	// export tasks from a note
+	exportTasks: { en: "Export tasks into xyz.log", it: "Esporta le task in xyz.log" },
+	addToTasks: { en: "Add to tasks", it: "Aggiungi ai task" },
+	exportNone: { en: "No open tasks to export here.", it: "Nessuna task aperta da esportare qui." },
+	exportUpToDate: {
+		en: "These tasks are already in xyz.log.",
+		it: "Queste task sono già in xyz.log.",
+	},
+	openNote: { en: "Open the note", it: "Apri la nota" },
 } as const;
 
 export function t(key: keyof typeof S): string {
@@ -137,6 +161,10 @@ export const tf = {
 		LANG === "it"
 			? `Trovate ${tasks} attività in ${lists} liste.`
 			: `Found ${tasks} tasks across ${lists} lists.`,
+	exported: (n: number, note: string) =>
+		LANG === "it"
+			? `${n === 1 ? "1 task esportata" : `${n} task esportate`} da "${note}" in xyz.log.`
+			: `Exported ${n === 1 ? "1 task" : `${n} tasks`} from "${note}" into xyz.log.`,
 	importDone: (n: number) =>
 		LANG === "it" ? `Importate ${n} attività da TickTick.` : `Imported ${n} tasks from TickTick.`,
 };

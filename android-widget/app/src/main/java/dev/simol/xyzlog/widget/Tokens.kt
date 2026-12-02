@@ -2,9 +2,6 @@ package dev.simol.xyzlog.widget
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 
 /** Design tokens shared with the Obsidian plugin (design/tokens.json). */
 object Tokens {
@@ -48,15 +45,3 @@ private fun Color.mix(other: Color, fraction: Float): Color = Color(
     blue = blue + (other.blue - blue) * fraction,
     alpha = 1f,
 )
-
-/**
- * Headline font: NType82-Headline if the user copied the otf into
- * assets/fonts/ (it's not redistributable), otherwise the system sans.
- * Applies only to the Compose app: Glance widgets don't support custom fonts.
- */
-@OptIn(ExperimentalTextApi::class)
-fun headlineFontFamily(context: Context): FontFamily = try {
-    FontFamily(Font("fonts/NType82-Headline.otf", context.assets))
-} catch (_: Exception) {
-    FontFamily.SansSerif
-}

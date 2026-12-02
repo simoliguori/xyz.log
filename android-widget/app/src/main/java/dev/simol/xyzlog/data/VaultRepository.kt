@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * Reads and writes the three tracker markdown files inside the Obsidian vault
@@ -40,11 +41,14 @@ class VaultRepository(private val context: Context) {
 
     fun readData(): TrackerData {
         val habitsContent = readFile(HABITS_FILE) ?: ""
+        val logContent = readFile(LOG_FILE) ?: ""
         return TrackerData(
             habits = MarkdownParser.parseHabits(habitsContent),
             categories = MarkdownParser.parseCategories(habitsContent),
-            log = MarkdownParser.parseLog(readFile(LOG_FILE) ?: ""),
+            log = MarkdownParser.parseLog(logContent),
             todos = MarkdownParser.parseTodos(readFile(TODO_FILE) ?: ""),
+            badHabits = MarkdownParser.parseBadHabits(habitsContent),
+            lastEvent = MarkdownParser.parseLastEvents(logContent),
         )
     }
 
@@ -110,6 +114,43 @@ class VaultRepository(private val context: Context) {
     fun setHabitReminders(id: String, times: List<String>) {
         val value = if (times.isEmpty()) "" else MarkdownParser.serializeTimeList(times)
         setHabitFields(id, mapOf("reminders" to value))
+    }
+
+    /* ---------------- bad habits ---------------- */
+
+    /** Log one bad-habit occurrence now (timestamped), e.g. a cigarette. */
+    fun incrementBad(habitId: String, date: LocalDate = LocalDate.now()) {
+        val content = readFile(LOG_FILE) ?: return
+        val now = LocalTime.now()
+        val time = "%02d:%02d".format(now.hour, now.minute)
+        writeFile(LOG_FILE, MarkdownParser.appendEvent(content, date, habitId, time))
+    }
+
+    /** Undo the most recent occurrence of a bad habit on a given day. */
+    fun decrementBad(habitId: String, date: LocalDate = LocalDate.now()) {
+        val content = readFile(LOG_FILE) ?: return
+        writeFile(LOG_FILE, MarkdownParser.removeLastEvent(content, date, habitId))
+    }
+
+    fun addBadHabit(name: String) {
+        val content = readFile(HABITS_FILE) ?: return
+        val existing = (MarkdownParser.parseHabits(content) + MarkdownParser.parseBadHabits(content))
+            .map { it.id }.toSet()
+        val base = MarkdownParser.slugifyHabitId(name)
+        var id = base
+        var n = 2
+        while (id in existing) id = "$base-${n++}"
+        writeFile(HABITS_FILE, MarkdownParser.addHabitToFrontmatter(content, id, name, key = "badhabits"))
+    }
+
+    fun deleteBadHabit(id: String) {
+        val content = readFile(HABITS_FILE) ?: return
+        writeFile(HABITS_FILE, MarkdownParser.removeHabitFromFrontmatter(content, id, "badhabits"))
+    }
+
+    fun setBadHabitFields(id: String, fields: Map<String, String>) {
+        val content = readFile(HABITS_FILE) ?: return
+        writeFile(HABITS_FILE, MarkdownParser.setHabitFieldsInFrontmatter(content, id, fields, "badhabits"))
     }
 
     /* ---------------- tasks ---------------- */

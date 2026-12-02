@@ -2,9 +2,11 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
+};
 use tauri_plugin_notification::NotificationExt;
 
 mod config;
@@ -51,6 +53,18 @@ fn write_file(state: State<AppState>, which: String, content: String) -> Result<
 }
 
 #[tauri::command]
+fn attach_media(state: State<AppState>, name: String, data: Vec<u8>) -> Result<String, String> {
+    let folder = state.config.lock().unwrap().folder.clone();
+    vault::attach_media(&folder, &name, &data).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn media_data_url(state: State<AppState>, rel: String) -> Result<String, String> {
+    let folder = state.config.lock().unwrap().folder.clone();
+    vault::media_data_url(&folder, &rel).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn pick_folder(app: AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
     // non-blocking dialog: the command runs off the UI thread, so waiting for
@@ -73,9 +87,28 @@ fn create_data_folder(parent: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn windows_accent() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows::UI::ViewManagement::{UIColorType, UISettings};
+        let settings = UISettings::new().ok()?;
+        let c = settings.GetColorValue(UIColorType::Accent).ok()?;
+        return Some(format!("#{:02X}{:02X}{:02X}", c.R, c.G, c.B));
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
+#[tauri::command]
 fn obsidian_accent(state: State<AppState>) -> Option<String> {
     let folder = state.config.lock().unwrap().folder.clone();
     vault::obsidian_accent(&folder)
+}
+
+#[tauri::command]
+fn open_note(state: State<AppState>, note: String) -> Result<(), String> {
+    let folder = state.config.lock().unwrap().folder.clone();
+    vault::open_note(&folder, &note).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -126,15 +159,32 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
 
 /* ------------------------- support ------------------------- */
 
+/// Dock the bad-habits strip flush under the main window: same x and width,
+/// just below it, at the configured height. Called on launch and whenever the
+/// main window moves or resizes. All in physical pixels so DPI stays correct.
+fn reposition_strip(main: &WebviewWindow, strip: &WebviewWindow, height: u32) {
+    if let (Ok(pos), Ok(size), Ok(scale)) =
+        (main.outer_position(), main.outer_size(), main.scale_factor())
+    {
+        let h = (height as f64 * scale).round() as u32;
+        let _ = strip.set_position(PhysicalPosition::new(pos.x, pos.y + size.height as i32));
+        let _ = strip.set_size(PhysicalSize::new(size.width, h));
+    }
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let strip_on = app.state::<AppState>().config.lock().unwrap().bad_strip.show;
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
+    let strip_item =
+        CheckMenuItem::with_id(app, "strip", "Bad habits strip", true, strip_on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &strip_item, &quit])?;
+    let strip_item = strip_item.clone();
     let _tray = TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("xyz.log")
         .menu(&menu)
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = if w.is_visible().unwrap_or(false) {
@@ -143,6 +193,29 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         let _ = w.show();
                         w.set_focus()
                     };
+                }
+            }
+            "strip" => {
+                let state = app.state::<AppState>();
+                let (on, height) = {
+                    let mut cfg = state.config.lock().unwrap();
+                    cfg.bad_strip.show = !cfg.bad_strip.show;
+                    (cfg.bad_strip.show, cfg.bad_strip.height)
+                };
+                if let Ok(dir) = app.path().app_config_dir() {
+                    let cfg = state.config.lock().unwrap().clone();
+                    let _ = config::save(&dir, &cfg);
+                }
+                let _ = strip_item.set_checked(on);
+                if let (Some(main), Some(strip)) =
+                    (app.get_webview_window("main"), app.get_webview_window("strip"))
+                {
+                    if on {
+                        reposition_strip(&main, &strip, height);
+                        let _ = strip.show();
+                    } else {
+                        let _ = strip.hide();
+                    }
                 }
             }
             "quit" => app.exit(0),
@@ -164,8 +237,13 @@ fn start_scheduler(app: AppHandle) {
             let mut fired = state.fired.lock().unwrap();
             notify::due_now(chrono::Local::now(), &reminders, &mut fired)
         };
+        let fired = !due.is_empty();
         for (title, body) in due {
             let _ = app.notification().builder().title(title).body(body).show();
+        }
+        // let the frontend play the chosen custom sound
+        if fired {
+            let _ = app.emit("reminder-fired", ());
         }
     });
 }
@@ -195,8 +273,16 @@ fn start_watcher(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // remember the window position and size between launches
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // remember the window position and size between launches (the strip is
+        // docked under main programmatically, so it's excluded from restore)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["strip"])
+                .build(),
+        )
+        // self-update from GitHub releases, and relaunch after installing
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
@@ -209,6 +295,8 @@ pub fn run() {
             set_config,
             read_files,
             write_file,
+            attach_media,
+            media_data_url,
             pick_folder,
             sync_reminders,
             notify_now,
@@ -216,6 +304,8 @@ pub fn run() {
             set_pinned,
             set_autostart,
             obsidian_accent,
+            windows_accent,
+            open_note,
             locate_data_folder,
             create_data_folder,
             minimize_window,
@@ -225,13 +315,36 @@ pub fn run() {
             let dir = app.path().app_config_dir()?;
             let cfg = config::load(&dir);
 
-            if let Some(window) = app.get_webview_window("main") {
-                gadget::set_opacity(&window, cfg.opacity);
+            let main = app.get_webview_window("main");
+            if let Some(window) = &main {
+                gadget::set_opacity(window, cfg.opacity);
                 if cfg.pinned {
-                    gadget::set_pinned(&window, true);
+                    gadget::set_pinned(window, true);
                 } else {
                     let _ = window.set_always_on_bottom(false);
                 }
+            }
+
+            // Bad-habits strip: a second window docked flush under the main one,
+            // mirroring its gadget state, repositioned whenever main moves/resizes.
+            if let (Some(main), Some(strip)) = (&main, app.get_webview_window("strip")) {
+                gadget::set_opacity(&strip, cfg.opacity);
+                if cfg.pinned {
+                    gadget::set_pinned(&strip, true);
+                }
+                reposition_strip(main, &strip, cfg.bad_strip.height);
+                if cfg.bad_strip.show {
+                    let _ = strip.show();
+                }
+                let height = cfg.bad_strip.height;
+                let strip_handle = strip.clone();
+                main.on_window_event(move |event| {
+                    if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+                        if let Some(main) = strip_handle.app_handle().get_webview_window("main") {
+                            reposition_strip(&main, &strip_handle, height);
+                        }
+                    }
+                });
             }
 
             {

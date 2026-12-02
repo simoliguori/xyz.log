@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">xyz.log</string>
-    <string name="habit_widget_label">Habits</string>
-    <string name="habit_widget_desc">Today\'s habits, with a quick check and the last 7 days</string>
-    <string name="todo_widget_label">Todo</string>
-    <string name="todo_widget_desc">Open tasks with due date and priority</string>
+    <string name="main_widget_label">xyz.log</string>
+    <string name="main_widget_desc">Habits and tasks — swipe to switch</string>
+    <string name="bad_widget_label">Bad habits</string>
+    <string name="bad_widget_desc">Count + time since last — swipe between them</string>
 </resources>

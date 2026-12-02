@@ -2,6 +2,7 @@
 	"name": "xyzlog-obsidian",
 	"version": "0.1.0",
 	"description": "Habit tracker and to-do list for Obsidian, shared with the Android and desktop widgets",
+	"author": "eccerobot",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",

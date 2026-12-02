@@ -1,8 +1,9 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { parseTodoLine } from "../src/parser";
+import { parseTodoLine, parseTodos } from "../src/parser";
 import {
 	groupTodos,
+	groupTodosBySource,
 	collectReminders,
 	buildHabitView,
 } from "../src/viewmodel";
@@ -66,12 +67,16 @@ test("collectReminders gathers habit and event reminders", () => {
 		countable: false,
 		goal: 2,
 		reminders: ["09:00", "21:00"],
+		bad: false,
+		limit: 0,
 	};
 	const data: TrackerData = {
 		habits: [habit],
+		badHabits: [],
 		categories: [],
 		log: new Map() as HabitLog,
 		todos: [todo("- [ ] Appointment 📅 2026-10-25 ⏰ 15:30")],
+		lastEvent: new Map(),
 	};
 	const rem = collectReminders(data);
 	assert.equal(rem.filter((r) => r.kind === "habit").length, 2);
@@ -92,6 +97,8 @@ test("buildHabitView computes doneToday with goal and the strip", () => {
 		countable: false,
 		goal: 2,
 		reminders: [],
+		bad: false,
+		limit: 0,
 	};
 	const log: HabitLog = new Map([["lamictal", new Map([[today, 2]])]]);
 	const v = buildHabitView(habit, log, today, 7);
@@ -100,4 +107,21 @@ test("buildHabitView computes doneToday with goal and the strip", () => {
 	assert.equal(v.last.length, 7);
 	assert.equal(v.last[6].today, true);
 	assert.equal(v.last[6].done, true);
+});
+
+test("exported tasks get their own section, out of the date groups", () => {
+	const todos = parseTodos(
+		"# Todo\n\n- [ ] Loose 📅 2026-10-10\n\n## [[Notes/Trip]]\n\n- [ ] Book train 📅 2026-10-10\n- [ ] Pack\n\n## [[Shopping]]\n\n- [ ] Milk\n- [x] Bread"
+	);
+	const groups = groupTodos(todos, today);
+	assert.deepEqual(groups.map((g) => [g.id, g.todos.map((t) => t.text)]), [["overdue", ["Loose"]]]);
+	const sources = groupTodosBySource(todos);
+	// latest export (end of file) on top; note order inside
+	assert.deepEqual(
+		sources.map((g) => [g.title, g.source, g.todos.map((t) => t.text)]),
+		[
+			["Shopping", "Shopping", ["Milk"]],
+			["Trip", "Notes/Trip", ["Book train", "Pack"]],
+		]
+	);
 });

@@ -4,14 +4,160 @@
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 		<title>xyz.log</title>
+		<link rel="icon" type="image/svg+xml" href="/logo.svg" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link
 			href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap"
 			rel="stylesheet"
 		/>
 		<link rel="stylesheet" href="/src/styles.css" />
+		<!-- Boot splash: inline + critical so it paints on the FIRST frame, before the
+		     module loads. Plays the brand-mark "writing" animation (see
+		     docs/brand/motion.md) with the wordmark below, then main.ts flies the
+		     whole lockup up to the top-left corner (word fading) — no centre snap. -->
+		<style id="xl-boot-css">
+			#xl-boot {
+				position: fixed;
+				inset: 0;
+				z-index: 9999;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background: #1e1e1e;
+				-webkit-app-region: drag;
+			}
+			#xl-boot .b-stage {
+				position: relative;
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 15px;
+				transform: translateY(-4px);
+				/* the whole lockup is what main.ts flies to the corner */
+				will-change: transform;
+			}
+			#xl-boot .b-stage::before {
+				content: "";
+				position: absolute;
+				top: 10px;
+				width: 150px;
+				height: 150px;
+				border-radius: 50%;
+				background: radial-gradient(circle, rgba(110, 118, 185, 0.38), transparent 68%);
+				filter: blur(6px);
+				z-index: -1;
+				animation: b-glow 1.4s ease-out both;
+			}
+			#xl-boot .b-logo {
+				width: 94px;
+				height: 94px;
+				overflow: visible;
+			}
+			#xl-boot .b-word {
+				font-family: "Space Grotesk", system-ui, sans-serif;
+				font-size: 22px;
+				letter-spacing: 0.02em;
+				color: #dcdcdc;
+				opacity: 0;
+				animation: b-word-in 0.5s ease 0.55s both;
+			}
+			/* the five pens "write" each vector once, then rest fully drawn */
+			#xl-boot .pen { stroke-dasharray: 1; stroke-dashoffset: 1; }
+			#xl-boot .pen0 { animation: b-draw 175ms linear    0ms both; }
+			#xl-boot .pen1 { animation: b-draw 175ms linear  215ms both; }
+			#xl-boot .pen2 { animation: b-draw 210ms linear  430ms both; }
+			#xl-boot .pen3 { animation: b-draw 290ms linear  680ms both; }
+			#xl-boot .pen4 { animation: b-draw 210ms linear 1010ms both; }
+			@keyframes b-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+			@keyframes b-word-in {
+				from { opacity: 0; transform: translateY(6px); }
+				to { opacity: 1; transform: none; }
+			}
+			@keyframes b-glow {
+				0% { transform: scale(0.5); opacity: 0; }
+				45% { opacity: 0.9; }
+				100% { transform: scale(1.25); opacity: 0; }
+			}
+			@media (prefers-reduced-motion: reduce) {
+				#xl-boot .pen { stroke-dashoffset: 0; animation: none; }
+				#xl-boot .b-word { opacity: 1; animation: none; }
+				#xl-boot .b-stage::before { animation: none; }
+			}
+		</style>
 	</head>
 	<body>
+		<div id="xl-boot" aria-hidden="true">
+			<div class="b-stage">
+				<!-- brand-mark "writing" animation — exact reproduction of docs/images/logo-animated.svg -->
+				<svg class="b-logo" viewBox="40 40 160 160" aria-hidden="true">
+					<defs>
+						<clipPath id="bx-box"><rect x="48" y="48" width="144" height="144" rx="1.5" /></clipPath>
+						<clipPath id="bx-shape">
+							<polygon points="77.73,65 162.27,65 205.73,47 34.27,47" />
+							<polygon points="34.27,193 205.73,193 162.27,175 77.73,175" />
+							<polygon points="162.27,65 34.27,193 77.73,175 205.73,47" />
+							<polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65" />
+							<polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64" />
+						</clipPath>
+						<linearGradient id="bx-sheen" x1="0" y1="0" x2="1" y2="1">
+							<stop offset="0" stop-color="#ffffff" stop-opacity="0.42" />
+							<stop offset="0.38" stop-color="#ffffff" stop-opacity="0.07" />
+							<stop offset="0.62" stop-color="#000000" stop-opacity="0.06" />
+							<stop offset="1" stop-color="#000000" stop-opacity="0.44" />
+						</linearGradient>
+						<linearGradient id="bx-bslash" gradientUnits="userSpaceOnUse" x1="56" y1="56" x2="184" y2="184">
+							<stop offset="0" stop-color="#a0a3d7" /><stop offset="1" stop-color="#5e639e" />
+						</linearGradient>
+						<linearGradient id="bx-diag" gradientUnits="userSpaceOnUse" x1="184" y1="56" x2="56" y2="184">
+							<stop offset="0" stop-color="#767ebf" /><stop offset="0.5" stop-color="#6e76b9" /><stop offset="1" stop-color="#626aae" />
+						</linearGradient>
+						<filter id="bx-drop" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.33" /></filter>
+						<clipPath id="bx-bar0"><polygon points="77.73,65 162.27,65 205.73,47 34.27,47" /></clipPath>
+						<clipPath id="bx-bar1"><polygon points="34.27,193 205.73,193 162.27,175 77.73,175" /></clipPath>
+						<clipPath id="bx-bar2"><polygon points="162.27,65 34.27,193 77.73,175 205.73,47" /></clipPath>
+						<clipPath id="bx-bar3"><polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65" /></clipPath>
+						<clipPath id="bx-bar4"><polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64" /></clipPath>
+						<clipPath id="bx-clPlate"><polygon points="77.73,65 162.27,65 205.73,47 34.27,47" /><polygon points="34.27,193 205.73,193 162.27,175 77.73,175" /></clipPath>
+						<clipPath id="bx-clBack"><polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65" /><polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64" /></clipPath>
+						<mask id="bx-mPlate" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+							<g clip-path="url(#bx-bar0)"><path class="pen pen2" pathLength="1" d="M34 56 L206 56" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" /></g>
+							<g clip-path="url(#bx-bar1)"><path class="pen pen4" pathLength="1" d="M34 184 L206 184" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" /></g>
+						</mask>
+						<mask id="bx-mBack" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+							<g clip-path="url(#bx-bar4)"><path class="pen pen0" pathLength="1" d="M199.56 199.56 L120 120" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" /></g>
+							<g clip-path="url(#bx-bar3)"><path class="pen pen1" pathLength="1" d="M120 120 L40.44 40.44" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" /></g>
+						</mask>
+						<mask id="bx-mSlash" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+							<g clip-path="url(#bx-bar2)"><path class="pen pen3" pathLength="1" d="M199.56 40.44 L40.44 199.56" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" /></g>
+						</mask>
+					</defs>
+					<g clip-path="url(#bx-box)">
+						<g clip-path="url(#bx-shape)">
+							<g mask="url(#bx-mPlate)">
+								<g filter="url(#bx-drop)">
+									<polygon points="77.73,65 162.27,65 205.73,47 34.27,47" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round" />
+									<polygon points="34.27,193 205.73,193 162.27,175 77.73,175" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round" />
+								</g>
+								<rect x="48" y="48" width="144" height="144" fill="url(#bx-sheen)" clip-path="url(#bx-clPlate)" />
+							</g>
+							<g mask="url(#bx-mBack)">
+								<g filter="url(#bx-drop)">
+									<polygon points="34.27,47 113.64,126.36 162.27,175 205.73,193 126.36,113.64 77.73,65" fill="url(#bx-bslash)" stroke="url(#bx-bslash)" stroke-width="2.5" stroke-linejoin="round" />
+								</g>
+								<rect x="48" y="48" width="144" height="144" fill="url(#bx-sheen)" clip-path="url(#bx-clBack)" />
+							</g>
+							<g mask="url(#bx-mSlash)">
+								<g filter="url(#bx-drop)">
+									<polygon points="162.27,65 34.27,193 77.73,175 205.73,47" fill="url(#bx-diag)" stroke="url(#bx-diag)" stroke-width="2.5" stroke-linejoin="round" />
+								</g>
+								<rect x="48" y="48" width="144" height="144" fill="url(#bx-sheen)" clip-path="url(#bx-bar2)" />
+							</g>
+						</g>
+					</g>
+				</svg>
+				<div class="b-word">xyz.log</div>
+			</div>
+		</div>
 		<!-- "Liquid glass" filter: real backdrop refraction (feDisplacementMap).
 		     Works in WebView2/Chromium; elsewhere the fallback blur remains. -->
 		<svg width="0" height="0" style="position: absolute" aria-hidden="true">

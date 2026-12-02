@@ -7,12 +7,19 @@ export interface TrackerSettings {
 	folder: string;
 	heatmapWeeks: number;
 	lang: Lang;
+	/** pin overdue tasks into a block above everything else in the task list */
+	overdueTop: boolean;
+	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over
+	    here instead of at midnight ("00:00" = standard midnight) */
+	dayEnd: string;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
 	folder: "xyz.log",
 	heatmapWeeks: 52,
 	lang: "en",
+	overdueTop: false,
+	dayEnd: "00:00",
 };
 
 export class TrackerSettingTab extends PluginSettingTab {
@@ -71,6 +78,34 @@ export class TrackerSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
+			.setName(t("setOverdueName"))
+			.setDesc(t("setOverdueDesc"))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.overdueTop)
+					.onChange(async (value) => {
+						this.plugin.settings.overdueTop = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshView();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(t("setDayEndName"))
+			.setDesc(t("setDayEndDesc"))
+			.addText((text) =>
+				text
+					.setPlaceholder("00:00")
+					.setValue(this.plugin.settings.dayEnd)
+					.onChange(async (value) => {
+						const v = value.trim();
+						this.plugin.settings.dayEnd = /^\d{1,2}:\d{2}$/.test(v) ? v : "00:00";
+						await this.plugin.saveSettings();
+						this.plugin.refreshView();
+					})
+			);
+
+		new Setting(containerEl)
 			.setName(t("setImportName"))
 			.setDesc(t("setImportDesc"))
 			.addButton((b) =>
@@ -78,5 +113,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 					.setButtonText(t("importButton"))
 					.onClick(() => new TickTickImportModal(this.app, this.plugin).open())
 			);
+
+		containerEl.createDiv({ cls: "th-set-credit", text: t("credit") });
 	}
 }

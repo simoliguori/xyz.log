@@ -191,6 +191,7 @@ export function parseTodos(content: string): Todo[] {
 	const lines = content.split(/\r?\n/);
 	let list = "";
 	let section = "";
+	let source = "";
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
 		const h2 = line.match(/^##\s+(.+?)\s*$/);
@@ -200,7 +201,10 @@ export function parseTodos(content: string): Todo[] {
 			continue;
 		}
 		if (h2) {
-			list = h2[1].trim();
+			// `## [[Note]]` = tasks exported from a note: the list takes its title
+			const src = parseSourceHeading(h2[1]);
+			list = src ? src.title : h2[1].trim();
+			source = src ? src.source : "";
 			section = "";
 			continue;
 		}
@@ -217,10 +221,127 @@ export function parseTodos(content: string): Todo[] {
 		}
 		if (list) t.list = list;
 		if (section) t.section = section;
+		if (source) t.source = source;
 		if (desc.length) t.description = desc.join("\n");
 		todos.push(t);
 	}
 	return todos;
+}
+
+/* ---------- tasks exported from a note ---------- */
+
+/** Heading text `[[path/to/Note]]` or `[[path/to/Note|Title]]`. */
+const SOURCE_HEADING_RE = /^\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]$/;
+
+/** Read a `##` heading as a link to the note its tasks were exported from. */
+export function parseSourceHeading(heading: string): { source: string; title: string } | null {
+	const m = heading.trim().match(SOURCE_HEADING_RE);
+	if (!m) return null;
+	const source = m[1].trim().replace(/\.md$/i, "");
+	const title = (m[2] ?? source.split("/").pop() ?? source).trim();
+	return { source, title };
+}
+
+/** The `##` heading for the tasks of the note at `path` (vault-relative). */
+export function sourceHeading(path: string): string {
+	const source = path.replace(/\.md$/i, "");
+	const title = source.split("/").pop() ?? source;
+	return source === title ? `## [[${source}]]` : `## [[${source}|${title}]]`;
+}
+
+/**
+ * Open tasks of a note, ready to be copied into Todo.md: one block per task
+ * (the task flattened to the top level, then its description — the lines
+ * indented deeper right below it — tab-indented). Done tasks and fenced code
+ * blocks are skipped; `from`/`to` limit the scan to a line range (inclusive).
+ */
+export function extractNoteTasks(content: string, from = 0, to = Infinity): string[][] {
+	const lines = content.split(/\r?\n/);
+	const blocks: string[][] = [];
+	let fence = "";
+	let cur: { indent: number; lines: string[] } | null = null;
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i];
+		const f = line.match(/^\s*(`{3,}|~{3,})/);
+		if (f) {
+			if (!fence) fence = f[1][0];
+			else if (f[1][0] === fence) fence = "";
+			cur = null;
+			continue;
+		}
+		if (fence || i < from || i > to) {
+			cur = null;
+			continue;
+		}
+		const m = line.match(TODO_LINE_RE);
+		if (m) {
+			cur = null;
+			const text = m[3].trim();
+			if (m[2] !== " " || !text) continue;
+			const block = [`- [ ] ${text}`];
+			blocks.push(block);
+			cur = { indent: m[1].length, lines: block };
+		} else if (cur && line.trim() !== "" && (line.match(/^\s*/)?.[0].length ?? 0) > cur.indent) {
+			cur.lines.push(`\t${line.trim()}`);
+		} else {
+			cur = null;
+		}
+	}
+	return blocks;
+}
+
+/**
+ * Add task blocks (from `extractNoteTasks`) to the Todo.md section of the note
+ * at `path`, creating the section at the end of the file when missing. Tasks
+ * already in the section (same text, done or not) are skipped, so exporting
+ * the same note twice doesn't duplicate anything.
+ */
+export function addSourceTasks(
+	content: string,
+	path: string,
+	blocks: string[][]
+): { content: string; added: number } {
+	const source = path.replace(/\.md$/i, "");
+	const lines = content.split(/\r?\n/);
+	let start = -1;
+	let end = lines.length;
+	for (let i = 0; i < lines.length; i++) {
+		const h2 = lines[i].match(/^##\s+(.+?)\s*$/);
+		if (start < 0 && h2 && parseSourceHeading(h2[1])?.source === source) {
+			start = i;
+		} else if (start >= 0 && /^#{1,2}\s/.test(lines[i])) {
+			end = i;
+			break;
+		}
+	}
+
+	const seen = new Set<string>();
+	if (start >= 0) {
+		for (let i = start + 1; i < end; i++) {
+			const t = parseTodoLine(lines[i], i);
+			if (t) seen.add(t.text);
+		}
+	}
+	const fresh = blocks.filter((b) => {
+		const t = parseTodoLine(b[0], 0);
+		if (!t || seen.has(t.text)) return false;
+		seen.add(t.text);
+		return true;
+	});
+	if (fresh.length === 0) return { content, added: 0 };
+
+	if (start < 0) {
+		let last = lines.length - 1;
+		while (last >= 0 && lines[last].trim() === "") last--;
+		const head = lines.slice(0, last + 1);
+		if (head.length) head.push("");
+		head.push(sourceHeading(path), "", ...fresh.flat(), "");
+		return { content: head.join("\n"), added: fresh.length };
+	}
+	let at = end;
+	while (at > start + 1 && lines[at - 1].trim() === "") at--;
+	lines.splice(at, 0, ...fresh.flat());
+	return { content: lines.join("\n"), added: fresh.length };
 }
 
 export function serializeTodo(
@@ -301,6 +422,24 @@ export function toISO(d: Date): string {
 
 export function todayISO(): string {
 	return toISO(new Date());
+}
+
+/** End-of-day as minutes after midnight (0 = midnight). Parses "HH:mm". */
+export function dayEndMinutes(hhmm: string | undefined | null): number {
+	if (!hhmm) return 0;
+	const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+	if (!m) return 0;
+	const h = Number(m[1]);
+	const min = Number(m[2]);
+	if (h < 0 || h > 23 || min < 0 || min > 59) return 0;
+	return h * 60 + min;
+}
+
+/** Logical "today" for habits: before the custom end-of-day, still the previous day. */
+export function logicalToday(endMin = 0, now: Date = new Date()): string {
+	const d = new Date(now);
+	if (endMin > 0 && now.getHours() * 60 + now.getMinutes() < endMin) d.setDate(d.getDate() - 1);
+	return toISO(d);
 }
 
 export function addDays(iso: string, n: number): string {
@@ -605,3 +744,115 @@ export function setCategoryNameInFrontmatter(
 	}
 	return content.replace(fm[0], `---\n${lines.join("\n")}\n---`);
 }
+
+/** Remove a category's entry (by icon) from the `categories:` frontmatter block. */
+export function removeCategoryFromFrontmatter(content: string, icon: string): string {
+	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	if (!fm) return content;
+	const lines = fm[1].split(/\r?\n/);
+	const idx = lines.findIndex((l) => /^categories:\s*$/.test(l));
+	if (idx < 0) return content;
+	const end = habitsBlockEnd(lines, idx);
+	const starts: number[] = [];
+	for (let i = idx + 1; i < end; i++) if (/^\s*-\s+\w+:/.test(lines[i])) starts.push(i);
+	for (let k = 0; k < starts.length; k++) {
+		const start = starts[k];
+		const stop = k + 1 < starts.length ? starts[k + 1] : end;
+		for (let i = start; i < stop; i++) {
+			const m = lines[i].match(/^\s*(?:-\s+)?icon:\s*(.*)$/);
+			if (m && unquote(m[1]) === icon) {
+				lines.splice(start, stop - start);
+				return content.replace(fm[0], `---\n${lines.join("\n")}\n---`);
+			}
+		}
+	}
+	return content;
+}
+
+/** Change a category's icon: membership is by icon, so reassign every member
+    habit from `oldIcon` to `newIcon` and carry the saved category name across. */
+export function setCategoryIconInFrontmatter(
+	content: string,
+	oldIcon: string,
+	newIcon: string
+): string {
+	if (!newIcon || newIcon === oldIcon) return content;
+	const name = parseCategories(content).find((c) => c.icon === oldIcon)?.name ?? "";
+	let out = content;
+	for (const h of parseHabits(content)) {
+		if (h.icon === oldIcon) out = setHabitFieldsInFrontmatter(out, h.id, { icon: newIcon });
+	}
+	out = removeCategoryFromFrontmatter(out, oldIcon);
+	if (name) out = setCategoryNameInFrontmatter(out, newIcon, name);
+	return out;
+}
+
+/** Reorder the items in the `habits:` block to match `orderedIds`. Habits not
+    named in the list keep their relative order, appended after the ordered ones.
+    Category order follows habit order, so this also reorders categories. */
+export function reorderHabitsInFrontmatter(content: string, orderedIds: string[]): string {
+	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	if (!fm) return content;
+	const lines = fm[1].split(/\r?\n/);
+	const idx = lines.findIndex((l) => /^habits:\s*$/.test(l));
+	if (idx < 0) return content;
+	const end = habitsBlockEnd(lines, idx);
+	const starts: number[] = [];
+	for (let i = idx + 1; i < end; i++) if (/^\s*-\s+\w+:/.test(lines[i])) starts.push(i);
+	if (starts.length < 2) return content;
+	const idOf = (start: number, stop: number): string => {
+		for (let i = start; i < stop; i++) {
+			const m = lines[i].match(/^\s*(?:-\s+)?id:\s*(.*)$/);
+			if (m) return unquote(m[1]);
+		}
+		return "";
+	};
+	const chunks: { id: string; body: string[] }[] = [];
+	for (let k = 0; k < starts.length; k++) {
+		const start = starts[k];
+		const stop = k + 1 < starts.length ? starts[k + 1] : end;
+		chunks.push({ id: idOf(start, stop), body: lines.slice(start, stop) });
+	}
+	const byId = new Map(chunks.map((c) => [c.id, c]));
+	const seen = new Set<string>();
+	const out: string[] = lines.slice(idx + 1, starts[0]); // keep any preamble
+	for (const id of orderedIds) {
+		const c = byId.get(id);
+		if (c && !seen.has(id)) {
+			out.push(...c.body);
+			seen.add(id);
+		}
+	}
+	for (const c of chunks) {
+		if (!seen.has(c.id)) {
+			out.push(...c.body);
+			seen.add(c.id);
+		}
+	}
+	lines.splice(idx + 1, end - (idx + 1), ...out);
+	return content.replace(fm[0], `---\n${lines.join("\n")}\n---`);
+}
+
+/* ---------- task media (embedded attachments) ---------- */
+
+/** Obsidian wiki-embed `![[path]]` (optional `|alias`) or markdown image `![](path)`. */
+const MEDIA_RE = /!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]|!\[[^\]]*\]\(([^)]+)\)/g;
+
+/** Pull media embeds out of a task's text, returning the clean text + the paths. */
+export function extractMedia(text: string): { clean: string; paths: string[] } {
+	const paths: string[] = [];
+	const clean = text
+		.replace(MEDIA_RE, (_m, wiki, md) => {
+			paths.push(String(wiki || md).trim());
+			return "";
+		})
+		.replace(/\s{2,}/g, " ")
+		.trim();
+	return { clean, paths };
+}
+
+export const isImagePath = (p: string): boolean =>
+	/\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(p);
+
+/** The embed markup for a vault-relative attachment path (`![[path]]`). */
+export const mediaEmbed = (p: string): string => `![[${p}]]`;

@@ -1,6 +1,17 @@
-import { App, getIconIds, Modal, Platform, setIcon } from "obsidian";
+import { App, FuzzySuggestModal, getIconIds, Modal, Platform, setIcon, TFile } from "obsidian";
 import type XyzlogPlugin from "./main";
-import { addDays, PRIORITY_EMOJI, serializeTodo, streak, todayISO } from "./parser";
+import {
+	addDays,
+	dayEndMinutes,
+	extractMedia,
+	isImagePath,
+	logicalToday,
+	mediaEmbed,
+	PRIORITY_EMOJI,
+	serializeTodo,
+	streak,
+	todayISO,
+} from "./parser";
 import { Habit, Priority, Todo } from "./types";
 import { TrackerData } from "./store";
 import { locale, prioLabel, t, tf } from "./strings";
@@ -178,7 +189,57 @@ class IconPickerModal extends Modal {
 	}
 }
 
-/** (Translucent) popup to edit a task's text, date, time and priority. */
+/** Resolve a vault-relative embed path to a resource URL (for <img src>). */
+function mediaResourceSrc(plugin: XyzlogPlugin, path: string): string | null {
+	const dest = plugin.app.metadataCache.getFirstLinkpathDest(path, plugin.store.todoPath);
+	return dest ? plugin.app.vault.getResourcePath(dest) : null;
+}
+
+/** Fuzzy picker over the vault's files, to attach an existing attachment to a task. */
+class MediaPickerModal extends FuzzySuggestModal<TFile> {
+	constructor(private plugin: XyzlogPlugin, private onChoose: (path: string) => void) {
+		super(plugin.app);
+		this.setPlaceholder(t("attachMedia"));
+	}
+
+	getItems(): TFile[] {
+		const tracked = new Set([
+			this.plugin.store.habitsPath,
+			this.plugin.store.logPath,
+			this.plugin.store.todoPath,
+		]);
+		return this.app.vault
+			.getFiles()
+			.filter((f) => f.extension !== "md" && !tracked.has(f.path))
+			.sort((a, b) => b.stat.mtime - a.stat.mtime);
+	}
+
+	getItemText(file: TFile): string {
+		return file.path;
+	}
+
+	onChooseItem(file: TFile): void {
+		this.onChoose(file.path);
+	}
+}
+
+/** A transient full-screen image viewer (click or Esc to dismiss). */
+function openLightbox(src: string, alt: string): void {
+	const ov = document.body.createDiv({ cls: "th-lightbox" });
+	const onKey = (e: KeyboardEvent) => {
+		if (e.key === "Escape") dismiss();
+	};
+	const dismiss = () => {
+		ov.remove();
+		window.removeEventListener("keydown", onKey);
+	};
+	ov.onclick = dismiss;
+	const img = ov.createEl("img", { cls: "th-lightbox-img", attr: { src, alt } });
+	img.onclick = (e) => e.stopPropagation();
+	window.addEventListener("keydown", onKey);
+}
+
+/** (Translucent) popup to edit a task's text, date, time, priority and media. */
 class TaskEditModal extends Modal {
 	constructor(private plugin: XyzlogPlugin, private todo: Todo) {
 		super(plugin.app);
@@ -190,9 +251,14 @@ class TaskEditModal extends Modal {
 		contentEl.empty();
 		contentEl.createEl("h3", { cls: "th-tm-title", text: t("editTask") });
 
+		// split media embeds out of the text: edit the clean text here, manage the
+		// attachments in the gallery below (recombined on save)
+		const { clean, paths } = extractMedia(this.todo.text);
+		let media = [...paths];
+
 		const textInput = contentEl.createEl("input", {
 			cls: "th-tm-text",
-			attr: { type: "text", value: this.todo.text, placeholder: t("newTask") },
+			attr: { type: "text", value: clean, placeholder: t("newTask") },
 		});
 
 		const dateRow = contentEl.createDiv({ cls: "th-tm-row" });
@@ -220,13 +286,58 @@ class TaskEditModal extends Modal {
 		}
 		prio.value = String(this.todo.priority);
 
+		// --- media gallery (full-size thumbnails, click to zoom, × to remove) ---
+		const gallery = contentEl.createDiv({ cls: "th-tm-media" });
+		const renderGallery = () => {
+			gallery.empty();
+			for (const p of media) {
+				const cell = gallery.createDiv({ cls: "th-tm-mcell", attr: { title: p } });
+				const src = mediaResourceSrc(this.plugin, p);
+				if (src && isImagePath(p)) {
+					const img = cell.createEl("img", {
+						cls: "th-tm-mthumb",
+						attr: { alt: "", loading: "lazy", src },
+					});
+					img.onclick = () => openLightbox(src, p);
+				} else {
+					const file = cell.createDiv({ cls: "th-tm-mfile" });
+					setIcon(file, "paperclip");
+					cell.createSpan({ cls: "th-tm-mname", text: p.split("/").pop() ?? p });
+				}
+				const rm = cell.createEl("button", {
+					cls: "th-tm-mrm",
+					text: "×",
+					attr: { type: "button", "aria-label": t("removeMedia"), title: t("removeMedia") },
+				});
+				rm.onclick = () => {
+					media = media.filter((m) => m !== p);
+					renderGallery();
+				};
+			}
+			const add = gallery.createEl("button", {
+				cls: "th-tm-madd",
+				attr: { type: "button", "aria-label": t("attachMedia"), title: t("attachMedia") },
+			});
+			setIcon(add, "plus");
+			add.onclick = () => {
+				new MediaPickerModal(this.plugin, (path) => {
+					if (!media.includes(path)) media.push(path);
+					renderGallery();
+				}).open();
+			};
+		};
+		renderGallery();
+
 		const actions = contentEl.createDiv({ cls: "th-tm-actions" });
 		const cancel = actions.createEl("button", { cls: "th-tm-cancel", text: t("cancel") });
 		cancel.onclick = () => this.close();
 		const save = actions.createEl("button", { cls: "th-tm-save", text: t("save") });
 		const commit = () => {
+			const base = textInput.value.trim();
+			const text =
+				[base, ...media.map(mediaEmbed)].filter(Boolean).join(" ").trim() || this.todo.text;
 			void this.plugin.store.updateTodo(this.todo, {
-				text: textInput.value.trim() || this.todo.text,
+				text,
 				priority: Number(prio.value) as Priority,
 				due: dateInput.value || null,
 				time: timeInput.value || null,
@@ -397,6 +508,11 @@ export class TrackerRenderer {
 		this.renderHabits(habitsCell, data);
 	}
 
+	/** Logical "today" for habits, honouring the custom end-of-day time. */
+	private habitToday(): string {
+		return logicalToday(dayEndMinutes(this.plugin.settings.dayEnd));
+	}
+
 	/** History overview: one compact row per habit, grouped by category. */
 	private renderHistoryCell(cell: HTMLElement, data: TrackerData, today: string): void {
 		const section = cell.createDiv({ cls: "th-section" });
@@ -468,7 +584,31 @@ export class TrackerRenderer {
 			return;
 		}
 		const section = root.createDiv({ cls: "th-section" });
-		this.renderHabitRow(section, habit, data.log.get(habit.id) ?? new Map(), todayISO());
+		this.renderHabitRow(section, habit, data.log.get(habit.id) ?? new Map(), this.habitToday());
+	}
+
+	/** Ordered habit groups: a category (icon shared by ≥2 habits) or a lone habit.
+	   Group position follows the first member's position in the frontmatter. */
+	private buildHabitGroups(data: TrackerData): { icon: string | null; habits: Habit[] }[] {
+		const byIcon = new Map<string, Habit[]>();
+		for (const h of data.habits) {
+			if (!h.icon) continue;
+			if (!byIcon.has(h.icon)) byIcon.set(h.icon, []);
+			byIcon.get(h.icon)!.push(h);
+		}
+		const groups: { icon: string | null; habits: Habit[] }[] = [];
+		const rendered = new Set<string>();
+		for (const habit of data.habits) {
+			const group = habit.icon ? byIcon.get(habit.icon) : null;
+			if (group && group.length >= 2) {
+				if (rendered.has(habit.icon)) continue;
+				rendered.add(habit.icon);
+				groups.push({ icon: habit.icon, habits: group });
+			} else {
+				groups.push({ icon: null, habits: [habit] });
+			}
+		}
+		return groups;
 	}
 
 	private renderHabits(root: HTMLElement, data: TrackerData): void {
@@ -482,27 +622,76 @@ export class TrackerRenderer {
 			return;
 		}
 
-		const today = todayISO();
+		const today = this.habitToday();
 		const list = section.createDiv({ cls: "th-habit-scroll" });
 
-		const byIcon = new Map<string, Habit[]>();
-		for (const h of data.habits) {
-			if (!h.icon) continue;
-			if (!byIcon.has(h.icon)) byIcon.set(h.icon, []);
-			byIcon.get(h.icon)!.push(h);
-		}
+		const groups = this.buildHabitGroups(data);
+		const flatIds = (order: number[]): string[] =>
+			order.flatMap((i) => groups[i].habits.map((h) => h.id));
 
-		const renderedCats = new Set<string>();
-		for (const habit of data.habits) {
-			const group = habit.icon ? byIcon.get(habit.icon) : null;
-			if (group && group.length >= 2) {
-				if (renderedCats.has(habit.icon)) continue;
-				renderedCats.add(habit.icon);
-				this.renderCategory(list, habit.icon, group, data, today);
+		// Whole groups are draggable to reorder (grab a category head, or a lone
+		// habit); every group is also a drop target. Reordering rewrites the habit
+		// order in the frontmatter (category order follows habit order).
+		let dragFrom = -1;
+		const clearDrops = () =>
+			list.querySelectorAll(".th-drop-before,.th-drop-after").forEach((n) =>
+				n.classList.remove("th-drop-before", "th-drop-after")
+			);
+		const dragSource = (handle: HTMLElement, node: HTMLElement, gi: number) => {
+			handle.setAttr("draggable", "true");
+			handle.addEventListener("dragstart", (e) => {
+				const d = e as DragEvent;
+				if (d.dataTransfer) {
+					d.dataTransfer.effectAllowed = "move";
+					d.dataTransfer.setData("text/plain", String(gi));
+				}
+				dragFrom = gi;
+				node.addClass("is-dragging");
+			});
+			handle.addEventListener("dragend", () => {
+				node.removeClass("is-dragging");
+				clearDrops();
+				dragFrom = -1;
+			});
+			node.addEventListener("dragover", (e) => {
+				if (dragFrom < 0) return;
+				e.preventDefault();
+				const rect = node.getBoundingClientRect();
+				const after = (e as DragEvent).clientY > rect.top + rect.height / 2;
+				clearDrops();
+				if (gi !== dragFrom) node.addClass(after ? "th-drop-after" : "th-drop-before");
+			});
+			node.addEventListener("drop", (e) => {
+				if (dragFrom < 0 || gi === dragFrom) return;
+				e.preventDefault();
+				const rect = node.getBoundingClientRect();
+				const after = (e as DragEvent).clientY > rect.top + rect.height / 2;
+				clearDrops();
+				const order = groups.map((_, i) => i).filter((i) => i !== dragFrom);
+				let idx = order.indexOf(gi);
+				if (idx < 0) idx = order.length;
+				if (after) idx++;
+				order.splice(idx, 0, dragFrom);
+				void this.plugin.store.reorderHabits(flatIds(order));
+			});
+		};
+
+		groups.forEach((group, gi) => {
+			if (group.icon) {
+				const cat = this.renderCategory(list, group.icon, group.habits, data, today);
+				const head = cat.querySelector(".th-category-head") as HTMLElement;
+				dragSource(head, cat, gi);
 			} else {
-				this.renderHabitRow(list, habit, data.log.get(habit.id) ?? new Map(), today);
+				const card = this.renderHabitRow(
+					list,
+					group.habits[0],
+					data.log.get(group.habits[0].id) ?? new Map(),
+					today
+				);
+				card.addClass("th-habit-draggable");
+				dragSource(card, card, gi);
 			}
-		}
+		});
 	}
 
 	private renderCategory(
@@ -511,15 +700,32 @@ export class TrackerRenderer {
 		habs: Habit[],
 		data: TrackerData,
 		today: string
-	): void {
+	): HTMLDetailsElement {
 		const saved = (data.categories ?? []).find((c) => c.icon === icon);
 		const name = saved?.name || icon.replace(/^lucide-/, "");
 		const key = `c:${icon}`;
 		const cat = parent.createEl("details", { cls: "th-category", attr: this.collapsibleOpen(key) });
 		this.trackCollapse(cat, key);
 		const head = cat.createEl("summary", { cls: "th-category-head" });
-		const ic = head.createDiv({ cls: "th-category-icon" });
+		// drag grip: subtle dots inviting a drag-to-reorder
+		head.createSpan({
+			cls: "th-cat-grip",
+			text: "⠿",
+			attr: { "aria-hidden": "true", title: t("dragToReorder") },
+		});
+		// the icon is clickable: pick a new icon → reassigns every member habit
+		const ic = head.createDiv({
+			cls: "th-category-icon th-cat-editable",
+			attr: { title: t("changeIcon") },
+		});
 		setIcon(ic, icon);
+		ic.onclick = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			new IconPickerModal(this.plugin.app, (newIcon) => {
+				if (newIcon && newIcon !== icon) void this.plugin.store.setCategoryIcon(icon, newIcon);
+			}).open();
+		};
 		const nameEl = head.createEl("span", {
 			cls: "th-category-name",
 			text: name,
@@ -532,10 +738,13 @@ export class TrackerRenderer {
 		nameEl.onclick = (e) => {
 			e.preventDefault();
 			e.stopPropagation();
+			// the category is draggable; disable it so the text field stays editable
+			cat.setAttr("draggable", "false");
 			const input = document.createElement("input");
 			input.type = "text";
 			input.value = name;
 			input.className = "th-category-name-input";
+			input.onmousedown = (ev) => ev.stopPropagation();
 			nameEl.replaceWith(input);
 			input.focus();
 			input.select();
@@ -561,6 +770,7 @@ export class TrackerRenderer {
 		for (const h of habs) {
 			this.renderHabitRow(body, h, data.log.get(h.id) ?? new Map(), today);
 		}
+		return cat;
 	}
 
 	private iconizeApi(): { getIconByName: (n: string) => unknown; setIconForNode: (n: string, el: HTMLElement) => void } | null {
@@ -668,7 +878,7 @@ export class TrackerRenderer {
 		habit: Habit,
 		dates: Map<string, number>,
 		today: string
-	): void {
+	): HTMLElement {
 		const countToday = dates.get(today) ?? 0;
 		const counterMode = habit.countable || habit.goal > 1;
 		const doneToday = !habit.countable && countToday >= habit.goal;
@@ -770,6 +980,7 @@ export class TrackerRenderer {
 			this.renderHeatmap(card, dates, today);
 			this.renderHabitSettings(card, habit);
 		}
+		return card;
 	}
 
 	/** Habit settings panel (under the heatmap, when expanded):
@@ -935,22 +1146,69 @@ export class TrackerRenderer {
 		// no date: newest on top (reverse insertion order)
 		const byNewest = (a: Todo, b: Todo) => b.lineNo - a.lineNo;
 
+		// Tasks exported from a note get their own section, above everything else.
+		const dated = open.filter((td) => !td.source);
 		// Events with a future date (and today's) sit above overdue/missed ones;
 		// undated tasks go last (newest first).
 		const groups: [string, Todo[], string, (a: Todo, b: Todo) => number][] = [
-			[t("today"), open.filter((td) => td.due === today), "", byPrioThenDue],
-			[t("next7"), open.filter((td) => td.due && td.due > today && td.due <= week), "", byPrioThenDue],
-			[t("later"), open.filter((td) => td.due && td.due > week), "", byPrioThenDue],
-			[t("overdue"), open.filter((td) => td.due && td.due < today), "th-group-overdue", byPrioThenDue],
-			[t("noDate"), open.filter((td) => !td.due), "", byNewest],
+			[t("today"), dated.filter((td) => td.due === today), "", byPrioThenDue],
+			[t("next7"), dated.filter((td) => td.due && td.due > today && td.due <= week), "", byPrioThenDue],
+			[t("later"), dated.filter((td) => td.due && td.due > week), "", byPrioThenDue],
+			[t("overdue"), dated.filter((td) => td.due && td.due < today), "th-group-overdue", byPrioThenDue],
+			[t("noDate"), dated.filter((td) => !td.due), "", byNewest],
 		];
 
 		if (open.length === 0) {
 			list.createDiv({ cls: "th-empty", text: t("allDone") });
 		}
 
+		// "Overdue on top": pull overdue tasks into a pinned block above everything
+		// else when the setting is enabled (and skip the normal overdue group below).
+		const pinOverdue = this.plugin.settings.overdueTop;
+		if (pinOverdue) {
+			const overdueTodos = dated
+				.filter((td) => td.due && td.due < today)
+				.sort(byPrioThenDue);
+			if (overdueTodos.length) {
+				const key = "g:overdue-pin";
+				const group = list.createEl("details", {
+					cls: "th-group th-group-overdue",
+					attr: this.collapsibleOpen(key),
+				});
+				this.trackCollapse(group, key);
+				const h = group.createEl("summary", { cls: "th-group-title" });
+				h.createSpan({ text: t("overdue") });
+				h.createSpan({ cls: "th-group-count", text: String(overdueTodos.length) });
+				setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
+				for (const todo of overdueTodos) this.renderTodoRow(group, todo, today);
+			}
+		}
+
+		// one section per note, latest export first (sections are appended to Todo.md)
+		const bySource = new Map<string, Todo[]>();
+		for (const td of open) {
+			if (!td.source) continue;
+			if (!bySource.has(td.source)) bySource.set(td.source, []);
+			bySource.get(td.source)!.push(td);
+		}
+		for (const [source, todos] of [...bySource].reverse()) {
+			const key = `s:${source}`;
+			const group = list.createEl("details", {
+				cls: "th-group th-group-source",
+				attr: this.collapsibleOpen(key),
+			});
+			this.trackCollapse(group, key);
+			const h = group.createEl("summary", { cls: "th-group-title" });
+			h.createSpan({ cls: "th-group-name", text: todos[0].list ?? source });
+			h.createSpan({ cls: "th-group-count", text: String(todos.length) });
+			this.renderNoteLink(h, source);
+			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
+			for (const todo of todos) this.renderTodoRow(group, todo, today);
+		}
+
 		for (const [label, todos, cls, sortFn] of groups) {
 			if (todos.length === 0) continue;
+			if (pinOverdue && label === t("overdue")) continue;
 			const key = `g:${label}`;
 			const group = list.createEl("details", {
 				cls: `th-group ${cls}`,
@@ -960,6 +1218,7 @@ export class TrackerRenderer {
 			const h = group.createEl("summary", { cls: "th-group-title" });
 			h.createSpan({ text: label });
 			h.createSpan({ cls: "th-group-count", text: String(todos.length) });
+			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
 			for (const todo of todos.sort(sortFn)) {
 				this.renderTodoRow(group, todo, today);
 			}
@@ -1008,6 +1267,8 @@ export class TrackerRenderer {
 			sum.createSpan({ text: listName });
 			const count = [...secs.values()].reduce((a, b) => a + b.length, 0);
 			sum.createSpan({ cls: "th-group-count", text: String(count) });
+			const source = [...secs.values()][0][0].source;
+			if (source) this.renderNoteLink(sum, source);
 
 			for (const [secName, todos] of secs) {
 				if (secName) {
@@ -1021,6 +1282,21 @@ export class TrackerRenderer {
 				}
 			}
 		}
+	}
+
+	/** Button that opens the note a section's tasks were exported from. */
+	private renderNoteLink(parent: HTMLElement, source: string): void {
+		const btn = parent.createEl("button", {
+			cls: "th-note-link",
+			attr: { "aria-label": t("openNote"), title: t("openNote") },
+		});
+		setIcon(btn, "arrow-up-right");
+		btn.onclick = (e) => {
+			// inside a <summary>: don't toggle the group
+			e.preventDefault();
+			e.stopPropagation();
+			void this.plugin.app.workspace.openLinkText(source, this.plugin.store.todoPath, Platform.isMobile ? false : "tab");
+		};
 	}
 
 	private renderAddForm(section: HTMLElement): void {
@@ -1094,14 +1370,6 @@ export class TrackerRenderer {
 			window.setTimeout(() => collapseThenRun(wrap, () => void this.plugin.store.toggleTodo(todo)), 300);
 		};
 
-		// pencil button next to the icon: appears on hover, opens the edit popup
-		const editBtn = row.createEl("button", { cls: "th-edit", attr: { "aria-label": t("editTask") } });
-		setIcon(editBtn, "pencil");
-		editBtn.onclick = (e) => {
-			e.stopPropagation();
-			new TaskEditModal(this.plugin, todo).open();
-		};
-
 		if (todo.priority !== Priority.None) {
 			row.createSpan({
 				cls: `th-prio-dot ${PRIO_CLASS[todo.priority]}`,
@@ -1109,14 +1377,17 @@ export class TrackerRenderer {
 			});
 		}
 
+		// pull any media embeds out of the text: they render as thumbnails, not raw `![[…]]`
+		const { clean, paths } = extractMedia(todo.text);
 		const text = row.createDiv({ cls: "th-todo-text", attr: { title: t("clickToRename") } });
-		renderRich(text, todo.text);
+		renderRich(text, clean);
 		// click on the text = inline rename (but not on the links inside the text)
 		text.onclick = (e) => {
 			if ((e.target as HTMLElement).closest("a")) return;
 			e.stopPropagation();
-			this.startRename(text, todo);
+			this.startRename(text, todo, clean, paths);
 		};
+		if (paths.length) row.appendChild(this.mediaStrip(paths));
 
 		if (todo.due || todo.time) {
 			const overdue = !todo.done && !!todo.due && todo.due < today;
@@ -1130,6 +1401,14 @@ export class TrackerRenderer {
 				text: [dateText, todo.time].filter(Boolean).join(" "),
 			});
 		}
+
+		// pencil + delete on the right, so they never shift the task text
+		const editBtn = row.createEl("button", { cls: "th-edit", attr: { "aria-label": t("editTask") } });
+		setIcon(editBtn, "pencil");
+		editBtn.onclick = (e) => {
+			e.stopPropagation();
+			new TaskEditModal(this.plugin, todo).open();
+		};
 
 		const del = row.createEl("button", { cls: "th-del", attr: { "aria-label": t("delete") } });
 		setIcon(del, "x");
@@ -1146,11 +1425,31 @@ export class TrackerRenderer {
 		}
 	}
 
-	/** Inline rename: replace the text with an input, save on Enter/blur. */
-	private startRename(el: HTMLElement, todo: Todo): void {
+	/** A small preview strip (image thumbnails / file-icon placeholders) for a task. */
+	private mediaStrip(paths: string[]): HTMLElement {
+		const wrap = createDiv({ cls: "th-media-strip" });
+		for (const p of paths.slice(0, 3)) {
+			const src = mediaResourceSrc(this.plugin, p);
+			if (src && isImagePath(p)) {
+				wrap.createEl("img", {
+					cls: "th-media-thumb",
+					attr: { alt: "", title: p, loading: "lazy", src },
+				});
+			} else {
+				const file = wrap.createSpan({ cls: "th-media-file", attr: { title: p } });
+				setIcon(file, "paperclip");
+			}
+		}
+		if (paths.length > 3) wrap.createSpan({ cls: "th-media-more", text: `+${paths.length - 3}` });
+		return wrap;
+	}
+
+	/** Inline rename: replace the text with an input, save on Enter/blur. Media
+	   embeds are kept out of the editable text and recombined on save. */
+	private startRename(el: HTMLElement, todo: Todo, clean = todo.text, media: string[] = []): void {
 		const input = document.createElement("input");
 		input.type = "text";
-		input.value = todo.text;
+		input.value = clean;
 		input.className = "th-todo-rename";
 		el.replaceWith(input);
 		input.focus();
@@ -1160,8 +1459,9 @@ export class TrackerRenderer {
 			if (done) return;
 			done = true;
 			const v = input.value.trim();
-			if (save && v && v !== todo.text) {
-				void this.plugin.store.updateTodo(todo, { text: v });
+			const text = [v || clean, ...media.map(mediaEmbed)].filter(Boolean).join(" ").trim();
+			if (save && v && text !== todo.text) {
+				void this.plugin.store.updateTodo(todo, { text });
 			} else {
 				void this.render();
 			}

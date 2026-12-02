@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One swipeable card of the main widget: a title + a column of rows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/card_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/card_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/space_grotesk"
+        android:textStyle="bold"
+        android:letterSpacing="0.08"
+        android:textAllCaps="true"
+        android:text="HABITS"
+        android:textColor="@color/th_accent_bright"
+        android:textSize="12sp"
+        android:paddingBottom="6dp" />
+
+    <LinearLayout
+        android:id="@+id/card_rows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical" />
+</LinearLayout>

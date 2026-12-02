@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo-lockup.svg" alt="xyz.log" width="300" />
+</p>
+
 # xyz.log
 
 A habit tracker and to-do list that lives in your notes. Everything is plain
@@ -32,10 +36,12 @@ Because it's all text, your data outlives this project. Full spec:
   habits and tasks.
 - **Windows widget** (`apps/windows-widget/`) — an always-on desktop gadget
   (Tauri): a modular, tile-based dashboard that pins to the wallpaper, skips the
-  taskbar, starts on boot, and fires native notifications.
-- **Android app + widgets** (`android-widget/`) — home-screen widgets for habits
-  and tasks, a swipeable app, and reminders via `AlarmManager` that survive a
-  reboot.
+  taskbar, starts on boot, and fires native notifications. An optional
+  **bad-habits strip** docks under it.
+- **Android app + widgets** (`android-widget/`) — a glass-styled app sharing the
+  widget's look (fonts, colors, the brand boot animation), home-screen widgets you
+  **swipe** (habits ⇄ tasks, and between bad habits), reminders via `AlarmManager`
+  that survive a reboot, and **in-app updates** straight from GitHub releases.
 
 They share one parser and view-model (`packages/core`), so the three stay in
 step instead of drifting apart.
@@ -55,6 +61,19 @@ step instead of drifting apart.
 - **Sub-folders** — group with `## list` / `### section` headings.
 - **Descriptions** — indented lines under a task, with clickable links.
 - Two views: grouped **by date** (upcoming above overdue, undated last) or **by folder**.
+- **Export from any note** — hover a task list in a note (or use the command
+  palette) and pick **Export tasks into xyz.log**: the open tasks land in a
+  section named after the note, shown above all the others in the plugin and
+  in the widgets, with a button that takes you back to the note.
+
+## Bad habits
+
+Track the things you want to *cut down* — cigarettes, coffee. Each one counts
+today's occurrences and a live **"time since last"** timer (with an optional soft
+daily limit). They live under `badhabits:` in `Habits.md` and get their own
+surfaces: a horizontally-scrolling **strip** docked under the desktop widget
+(all of them side by side), and an Android **home-screen widget** you swipe
+between, each card showing the count and the running timer.
 
 ## Import from TickTick
 
@@ -121,8 +140,8 @@ npm run tauri dev                       # native app (needs Rust: https://rustup
 npm run tauri build                     # .exe installer (NSIS)
 ```
 
-The frontend runs in any browser against sample data; the native build needs the
-Rust toolchain.
+The frontend runs in any browser against sample data (open `/strip.html` for the
+docked bad-habits strip); the native build needs the Rust toolchain.
 
 ![Desktop widget](docs/images/widget-mockup.svg)
 
@@ -133,7 +152,39 @@ cd android-widget && ./gradlew assembleDebug   # needs the Android SDK + JDK 17
 ```
 
 Grant notification permission on first run; reminders use exact alarms and
-survive a reboot.
+survive a reboot. Add the home-screen widgets from your launcher's widget picker
+("xyz.log" and "Bad habits") and **swipe** them to switch cards.
+
+### Install on your phone + updates
+
+Download the APK from the latest [GitHub release](https://github.com/simoliguori/xyz.log/releases)
+and open it to install (allow "install unknown apps" when asked). From then on
+the app checks for updates on launch (and from *Settings → Check for updates*):
+when a newer release exists it offers to download and install it in place.
+
+### Shipping a release (maintainers)
+
+Releases are built and signed by GitHub Actions
+([`.github/workflows/android-release.yml`](.github/workflows/android-release.yml)).
+One-time setup — create a signing keystore and add it as repository secrets, since
+in-place updates need the **same** signing key every time:
+
+```bash
+keytool -genkey -v -keystore release.jks -alias xyzlog \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 release.jks          # paste into the ANDROID_KEYSTORE_BASE64 secret
+```
+
+Add secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Then ship a version by tagging:
+
+```bash
+git tag android-v0.2.0 && git push origin android-v0.2.0
+```
+
+The workflow builds the signed APK, sets `versionName` from the tag and a
+monotonic `versionCode` from the run number, and publishes the release with the
+APK and a `latest-android.json` that the in-app updater reads.
 
 ## Status
 
@@ -146,8 +197,6 @@ Everything here works. A few honest caveats on the newer pieces:
   still wants more real-world testing across Windows setups.
 - **Android app** — at parity with the core and builds with the Android SDK;
   treat it as beta until it's had more time on real devices.
-- The **NType82** headline font (a Nothing typeface) is optional and not shipped —
-  the app falls back to Space Grotesk / the system sans without it.
 
 ## Structure
 

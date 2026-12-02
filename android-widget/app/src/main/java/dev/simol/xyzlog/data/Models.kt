@@ -1,6 +1,7 @@
 package dev.simol.xyzlog.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /** Specchio Kotlin di packages/core/src/types.ts. Mantieni allineato. */
 data class Habit(
@@ -18,6 +19,10 @@ data class Habit(
     val goal: Int = 1,
     /** "HH:mm" daily reminder times */
     val reminders: List<String> = emptyList(),
+    /** negative habit (cigarettes, coffee…): counted, "lower is better" */
+    val bad: Boolean = false,
+    /** optional soft daily cap for a bad habit (0 = just count) */
+    val limit: Int = 0,
 )
 
 data class Category(
@@ -48,6 +53,15 @@ data class Todo(
     val list: String? = null,
     val section: String? = null,
     val description: String? = null,
+    /** vault path (no `.md`) of the note the task was exported from (heading `## [[Note]]`) */
+    val source: String? = null,
+)
+
+/** Open tasks exported from one note (mirror of core::SourceGroup). */
+data class SourceGroup(
+    val source: String,
+    val title: String,
+    val todos: List<Todo>,
 )
 
 /** habitId -> (date -> number of completions that day) */
@@ -58,6 +72,10 @@ data class TrackerData(
     val categories: List<Category>,
     val log: HabitLog,
     val todos: List<Todo>,
+    /** negative habits (count + "time since last") */
+    val badHabits: List<Habit> = emptyList(),
+    /** id -> latest event timestamp (drives the "time since last" timer) */
+    val lastEvent: Map<String, LocalDateTime> = emptyMap(),
 )
 
 /** Reminder to schedule as a notification (mirror of core::Reminder). */

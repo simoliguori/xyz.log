@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -20,29 +22,50 @@
             </intent-filter>
         </activity>
 
+        <!-- Main widget: swipe between Habits and Tasks cards -->
         <receiver
-            android:name=".widget.HabitWidgetReceiver"
+            android:name=".widget.MainWidget"
             android:exported="true"
-            android:label="@string/habit_widget_label">
+            android:label="@string/main_widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/habit_widget_info" />
+                android:resource="@xml/main_widget_info" />
         </receiver>
 
+        <!-- Bad-habits widget: swipe between tracked bad habits -->
         <receiver
-            android:name=".widget.TodoWidgetReceiver"
+            android:name=".widget.BadWidget"
             android:exported="true"
-            android:label="@string/todo_widget_label">
+            android:label="@string/bad_widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/todo_widget_info" />
+                android:resource="@xml/bad_widget_info" />
         </receiver>
+
+        <!-- Taps coming from the widgets' StackView items -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.simol.xyzlog.WIDGET_TAP" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".widget.MainWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
+        <service
+            android:name=".widget.BadWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <receiver
             android:name=".notify.ReminderReceiver"
@@ -59,6 +82,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Serves the downloaded APK to the package installer (self-update) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

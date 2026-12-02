@@ -1,15 +1,19 @@
 import { App, TFile, normalizePath } from "obsidian";
 import {
 	addHabitToFrontmatter,
+	addSourceTasks,
 	appendLine,
+	extractNoteTasks,
 	logLine,
 	parseCategories,
 	parseHabits,
 	parseLog,
 	parseTodos,
 	removeHabitFromFrontmatter,
+	reorderHabitsInFrontmatter,
 	replaceLine,
 	serializeTodo,
+	setCategoryIconInFrontmatter,
 	setCategoryNameInFrontmatter,
 	setHabitFieldsInFrontmatter,
 	serializeTimeList,
@@ -149,6 +153,29 @@ export class Store {
 		});
 	}
 
+	/**
+	 * Copy the open tasks of a note (optionally only lines `from`..`to`) into
+	 * its own `## [[Note]]` section of Todo.md. `found` = open tasks in the
+	 * note, `added` = the ones that weren't in xyz.log yet.
+	 */
+	async exportNoteTasks(
+		file: TFile,
+		from?: number,
+		to?: number
+	): Promise<{ found: number; added: number }> {
+		const blocks = extractNoteTasks(await this.app.vault.read(file), from, to);
+		let added = 0;
+		if (blocks.length) {
+			await this.ensureFiles();
+			await this.process(this.todoPath, (data) => {
+				const res = addSourceTasks(data, file.path, blocks);
+				added = res.added;
+				return res.content;
+			});
+		}
+		return { found: blocks.length, added };
+	}
+
 	/** Create a new habit, generating a unique slug id from the name. */
 	async addHabit(name: string, emoji: string, icon: string): Promise<void> {
 		await this.ensureFiles();
@@ -177,6 +204,20 @@ export class Store {
 	async setCategoryName(icon: string, name: string): Promise<void> {
 		await this.process(this.habitsPath, (data) =>
 			setCategoryNameInFrontmatter(data, icon, name)
+		);
+	}
+
+	/** Change a category's icon (reassigns every member habit from oldIcon). */
+	async setCategoryIcon(oldIcon: string, newIcon: string): Promise<void> {
+		await this.process(this.habitsPath, (data) =>
+			setCategoryIconInFrontmatter(data, oldIcon, newIcon)
+		);
+	}
+
+	/** Persist a new habit order (list of habit ids); also reorders categories. */
+	async reorderHabits(orderedIds: string[]): Promise<void> {
+		await this.process(this.habitsPath, (data) =>
+			reorderHabitsInFrontmatter(data, orderedIds)
 		);
 	}
 
