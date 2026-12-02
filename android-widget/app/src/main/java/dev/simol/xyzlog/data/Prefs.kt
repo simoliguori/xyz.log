@@ -30,6 +30,12 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("notifications", true)
         set(value) = sp.edit().putBoolean("notifications", value).apply()
 
+    /** Custom end-of-day time "HH:mm" after midnight; the habit/bad-habit day rolls
+        over here instead of at midnight ("00:00" = standard midnight). */
+    var dayEnd: String
+        get() = sp.getString("dayEnd", "00:00")!!
+        set(value) = sp.edit().putString("dayEnd", value).apply()
+
     companion object {
         const val DEFAULT_ACCENT = "#44437A"
     }

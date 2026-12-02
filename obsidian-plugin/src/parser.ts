@@ -424,6 +424,24 @@ export function todayISO(): string {
 	return toISO(new Date());
 }
 
+/** End-of-day as minutes after midnight (0 = midnight). Parses "HH:mm". */
+export function dayEndMinutes(hhmm: string | undefined | null): number {
+	if (!hhmm) return 0;
+	const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+	if (!m) return 0;
+	const h = Number(m[1]);
+	const min = Number(m[2]);
+	if (h < 0 || h > 23 || min < 0 || min > 59) return 0;
+	return h * 60 + min;
+}
+
+/** Logical "today" for habits: before the custom end-of-day, still the previous day. */
+export function logicalToday(endMin = 0, now: Date = new Date()): string {
+	const d = new Date(now);
+	if (endMin > 0 && now.getHours() * 60 + now.getMinutes() < endMin) d.setDate(d.getDate() - 1);
+	return toISO(d);
+}
+
 export function addDays(iso: string, n: number): string {
 	const [y, m, d] = iso.split("-").map(Number);
 	const date = new Date(y, m - 1, d + n);

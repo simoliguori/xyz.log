@@ -31,8 +31,8 @@
 	--xl-mono: "Roboto Mono", "Symbols Nerd Font Mono", ui-monospace, monospace;
 	/* icon-only font for UI glyphs */
 	--xl-nerd: "Symbols Nerd Font Mono", monospace;
-	/* header come nelle note Obsidian: NType82 se installato, poi Space Grotesk */
-	--xl-serif: "NType82-Headline", "NType82 Headline", "NType 82", "Space Grotesk", system-ui, sans-serif;
+	/* header come nelle note Obsidian */
+	--xl-serif: "Space Grotesk", system-ui, sans-serif;
 	--xl-gap: 10px;
 	--xl-row: 92px;
 	/* shared easing for panels / menus opening */
@@ -270,7 +270,8 @@ body {
 }
 
 .xl-tile-habitsel,
-.xl-set-select {
+.xl-set-select,
+.xl-set-input {
 	background: var(--xl-bg2);
 	border: 1px solid var(--xl-border);
 	border-radius: 6px;
@@ -278,6 +279,15 @@ body {
 	font-family: var(--xl-mono);
 	font-size: 11px;
 	padding: 2px 4px;
+}
+.xl-set-input {
+	color-scheme: dark;
+}
+.xl-set-hint {
+	margin: -4px 0 6px;
+	color: var(--xl-muted);
+	font-size: 10px;
+	line-height: 1.4;
 }
 
 .xl-tile-size {
@@ -2467,4 +2477,139 @@ body.xl-reveal .xl-topbar {
 }
 .xl-draggable.xl-drop-after {
 	box-shadow: inset 0 -2px 0 var(--xl-accent-bright);
+}
+
+/* ---------- docked bad-habits strip (strip.html) ---------- */
+/* A thin always-on glass panel under the main window showing every bad habit
+   side by side. Narrower than its content → the row scrolls horizontally. */
+.xl-bhstrip {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: stretch;
+	overflow: hidden;
+	border-radius: 12px;
+	/* same glass material as the splash / modals */
+	background: rgba(20, 20, 24, 0.52);
+	backdrop-filter: url(#xl-glass) saturate(1.4) brightness(1.06);
+	-webkit-backdrop-filter: blur(24px) saturate(1.4) brightness(1.06);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+	-webkit-app-region: drag;
+}
+@media (prefers-reduced-transparency: reduce) {
+	.xl-bhstrip {
+		background: var(--xl-bg);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+}
+
+.xl-bhstrip-row {
+	flex: 1;
+	display: flex;
+	align-items: stretch;
+	gap: 0;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: thin;
+}
+.xl-bhstrip-row::-webkit-scrollbar { height: 6px; }
+.xl-bhstrip-row::-webkit-scrollbar-thumb {
+	background: rgba(255, 255, 255, 0.18);
+	border-radius: 3px;
+}
+
+/* each bad habit: a flexible cell; buttons stay clickable over the drag region */
+.xl-bhstrip-cell {
+	flex: 1 0 150px;
+	min-width: 140px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 8px 14px;
+	border-right: 1px solid rgba(255, 255, 255, 0.06);
+	-webkit-app-region: no-drag;
+}
+.xl-bhstrip-cell:last-child { border-right: none; }
+
+.xl-bhstrip-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--xl-text);
+	max-width: 100%;
+}
+.xl-bhstrip-ico {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+	color: var(--xl-accent-bright);
+}
+.xl-bhstrip-ico svg { display: block; }
+.xl-bhstrip-name {
+	font-family: var(--xl-serif);
+	font-size: 13px;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.xl-bhstrip-timer {
+	font-family: var(--xl-mono);
+	font-variant-numeric: tabular-nums;
+	font-size: 17px;
+	font-weight: 500;
+	color: var(--xl-text);
+	letter-spacing: 0.02em;
+}
+
+.xl-bhstrip-count-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.xl-bhstrip-count {
+	font-family: var(--xl-mono);
+	font-variant-numeric: tabular-nums;
+	font-size: 13px;
+	color: var(--xl-muted);
+	min-width: 2ch;
+	text-align: center;
+}
+.xl-bhstrip-btn {
+	width: 22px;
+	height: 22px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	border: 1px solid var(--xl-border);
+	background: var(--xl-bg2);
+	color: var(--xl-text);
+	font-size: 15px;
+	line-height: 1;
+	cursor: pointer;
+	transition: background 0.12s var(--xl-ease), border-color 0.12s var(--xl-ease);
+}
+.xl-bhstrip-btn:hover { background: var(--xl-surface); }
+.xl-bhstrip-btn-plus:hover {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+}
+
+/* over the soft daily limit → flag the cell red, like the plugin/widget */
+.xl-bhstrip-cell.is-over .xl-bhstrip-count,
+.xl-bhstrip-cell.is-over .xl-bhstrip-timer { color: var(--xl-overdue); }
+
+.xl-bhstrip-empty {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--xl-muted);
+	font-size: 12px;
 }

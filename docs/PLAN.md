@@ -152,8 +152,8 @@ want a reminder (and at which time(s)).
 ## 6. Open source
 
 - **License**: **MIT** (see `LICENSE`) — maximum adoption and freedom to contribute.
-- **Fonts**: solved (Space Grotesk / OFL). Still need to drop the NType82 asset on the
-  Android side before shipping (already `gitignored`).
+- **Fonts**: Roboto Mono + Space Grotesk, both OFL. The plugin loads them from Google
+  Fonts; the desktop widget and the Android app bundle them.
 - **CI**: GitHub Actions to build the plugin + widget and publish releases.
 - **Contributing**: `CONTRIBUTING.md`, issue templates, `DATA_FORMAT.md` as the contract
   between parsers (kept in sync in TS and Kotlin).

@@ -18,7 +18,8 @@ const DUE_RE = new RegExp(`📅\\s*(${DATE_RE.source})`, "u");
 const DONE_RE = new RegExp(`✅\\s*(${DATE_RE.source})`, "u");
 const TIME_RE = /⏰\s*(\d{1,2}:\d{2})/u;
 const TODO_LINE_RE = /^(\s*)- \[([ xX])\]\s+(.*)$/;
-const LOG_LINE_RE = /^-\s*\[[xX]\]\s+(\d{4}-\d{2}-\d{2})\s+([a-z0-9-]+)\s*$/;
+/** `- [x] DATE id` with an optional ` HH:mm` after the date (bad-habit events). */
+const LOG_LINE_RE = /^-\s*\[[xX]\]\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s+([a-z0-9-]+)\s*$/;
 
 function unquote(s: string): string {
 	const t = s.trim();
@@ -55,13 +56,18 @@ export function serializeTimeList(times: string[]): string {
 	return `[${times.map((t) => `"${t}"`).join(", ")}]`;
 }
 
-/** Extract habits from the YAML frontmatter of Habits.md (see DATA_FORMAT.md). */
-export function parseHabits(content: string): Habit[] {
+/**
+ * Extract habits from the YAML frontmatter of Habits.md (see DATA_FORMAT.md).
+ * `key` selects the list: `habits:` (default) or `badhabits:`; `bad` marks the
+ * parsed entries as negative habits (counted, "lower is better").
+ */
+export function parseHabits(content: string, key = "habits", bad = false): Habit[] {
 	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!fm) return [];
 	const habits: Habit[] = [];
 	let cur: Record<string, string> | null = null;
 	let inHabits = false;
+	const keyRe = new RegExp(`^${key}:\\s*$`);
 
 	const push = () => {
 		if (cur && cur.id) {
@@ -76,13 +82,15 @@ export function parseHabits(content: string): Habit[] {
 				countable: cur.countable === "true",
 				goal: Math.max(1, Number(cur.goal) || 1),
 				reminders: parseTimeList(cur.reminders),
+				bad: bad || cur.bad === "true",
+				limit: Math.max(0, Number(cur.limit) || 0),
 			});
 		}
 		cur = null;
 	};
 
 	for (const line of fm[1].split(/\r?\n/)) {
-		if (/^habits:\s*$/.test(line)) {
+		if (keyRe.test(line)) {
 			inHabits = true;
 			continue;
 		}
@@ -108,13 +116,18 @@ export function parseHabits(content: string): Habit[] {
 	return habits;
 }
 
+/** Negative habits defined under `badhabits:` in the Habits.md frontmatter. */
+export function parseBadHabits(content: string): Habit[] {
+	return parseHabits(content, "badhabits", true);
+}
+
 /** Count completions per habit and per day (duplicate lines add up). */
 export function parseLog(content: string): HabitLog {
 	const log: HabitLog = new Map();
 	for (const line of content.split(/\r?\n/)) {
 		const m = line.match(LOG_LINE_RE);
 		if (!m) continue;
-		const [, date, id] = m;
+		const [, date, , id] = m;
 		if (!log.has(id)) log.set(id, new Map());
 		const byDate = log.get(id)!;
 		byDate.set(date, (byDate.get(date) ?? 0) + 1);
@@ -122,8 +135,54 @@ export function parseLog(content: string): HabitLog {
 	return log;
 }
 
-export function logLine(date: string, habitId: string): string {
-	return `- [x] ${date} ${habitId}`;
+/**
+ * Latest event timestamp per id, "YYYY-MM-DDTHH:mm" (time defaults to 00:00 for
+ * date-only lines). Used to drive the bad-habit "time since last" timer.
+ */
+export function parseLastEvents(content: string): Map<string, string> {
+	const last = new Map<string, string>();
+	for (const line of content.split(/\r?\n/)) {
+		const m = line.match(LOG_LINE_RE);
+		if (!m) continue;
+		const [, date, time, id] = m;
+		const ts = `${date}T${normalizeTime(time ?? "00:00") ?? "00:00"}`;
+		const prev = last.get(id);
+		if (!prev || ts > prev) last.set(id, ts);
+	}
+	return last;
+}
+
+/** Completions recorded for `id` on `today` (0 if none). */
+export function countToday(log: HabitLog, id: string, today: string): number {
+	return log.get(id)?.get(today) ?? 0;
+}
+
+/** Latest event timestamp for `id`, or null (reads TrackerData.lastEvent). */
+export function lastEventTs(lastEvent: Map<string, string>, id: string): string | null {
+	return lastEvent.get(id) ?? null;
+}
+
+/** A history line; `time` ("HH:mm") is added for bad-habit events. */
+export function logLine(date: string, habitId: string, time?: string): string {
+	return `- [x] ${date}${time ? ` ${time}` : ""} ${habitId}`;
+}
+
+/** Append one timestamped completion (bad-habit +1). */
+export function appendEvent(content: string, date: string, habitId: string, time?: string): string {
+	return appendLine(content, logLine(date, habitId, time));
+}
+
+/** Remove the most recent completion for (date, id), any time (bad-habit -1). */
+export function removeLastEvent(content: string, date: string, habitId: string): string {
+	const lines = content.split(/\r?\n/);
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const m = lines[i].match(LOG_LINE_RE);
+		if (m && m[1] === date && m[3] === habitId) {
+			lines.splice(i, 1);
+			return lines.join("\n");
+		}
+	}
+	return content;
 }
 
 /** Add or remove the log line for (date, habit). Returns the new content. */
@@ -422,6 +481,39 @@ export function todayISO(): string {
 	return toISO(new Date());
 }
 
+/**
+ * A custom "end of day" time, as minutes after midnight (0 = real midnight).
+ * Parses "HH:mm"; anything out of range or unparseable is 0. Used so the day can
+ * roll over after midnight (e.g. "03:00" → 180: a habit ticked at 01:00 still
+ * counts for the previous day).
+ */
+export function dayEndMinutes(hhmm: string | undefined | null): number {
+	if (!hhmm) return 0;
+	const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+	if (!m) return 0;
+	const h = Number(m[1]);
+	const min = Number(m[2]);
+	if (h < 0 || h > 23 || min < 0 || min > 59) return 0;
+	return h * 60 + min;
+}
+
+/**
+ * The logical calendar date a moment belongs to, honouring a custom day-end.
+ * Before the day-end time, a moment still belongs to the previous day.
+ */
+export function logicalDate(now: Date, endMin: number): string {
+	const d = new Date(now);
+	if (endMin > 0 && now.getHours() * 60 + now.getMinutes() < endMin) {
+		d.setDate(d.getDate() - 1);
+	}
+	return toISO(d);
+}
+
+/** Logical "today" for a given day-end (minutes after midnight; 0 = midnight). */
+export function logicalToday(endMin = 0, now: Date = new Date()): string {
+	return logicalDate(now, endMin);
+}
+
 export function addDays(iso: string, n: number): string {
 	const [y, m, d] = iso.split("-").map(Number);
 	const date = new Date(y, m - 1, d + n);
@@ -506,28 +598,29 @@ function habitsBlockEnd(lines: string[], idx: number): number {
 	return end;
 }
 
-export function addHabitToFrontmatter(content: string, habit: HabitSeed): string {
+export function addHabitToFrontmatter(content: string, habit: HabitSeed, key = "habits"): string {
 	const item = habitItemLines(habit);
+	const emptyRe = new RegExp(`^${key}:\\s*(\\[\\s*\\])?\\s*$`);
 	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!fm) {
-		return ["---", "habits:", ...item, "---", ""].join("\n") + content;
+		return ["---", `${key}:`, ...item, "---", ""].join("\n") + content;
 	}
 	const lines = fm[1].split(/\r?\n/);
-	const idx = lines.findIndex((l) => /^habits:\s*(\[\s*\])?\s*$/.test(l));
+	const idx = lines.findIndex((l) => emptyRe.test(l));
 	if (idx < 0) {
-		lines.push("habits:", ...item);
+		lines.push(`${key}:`, ...item);
 	} else {
-		lines[idx] = "habits:";
+		lines[idx] = `${key}:`;
 		lines.splice(habitsBlockEnd(lines, idx), 0, ...item);
 	}
 	return content.replace(fm[0], `---\n${lines.join("\n")}\n---`);
 }
 
-export function removeHabitFromFrontmatter(content: string, id: string): string {
+export function removeHabitFromFrontmatter(content: string, id: string, key = "habits"): string {
 	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!fm) return content;
 	const lines = fm[1].split(/\r?\n/);
-	const idx = lines.findIndex((l) => /^habits:\s*$/.test(l));
+	const idx = lines.findIndex((l) => new RegExp(`^${key}:\\s*$`).test(l));
 	if (idx < 0) return content;
 	const end = habitsBlockEnd(lines, idx);
 	const items: number[] = [];
@@ -559,12 +652,13 @@ export function setHabitIconInFrontmatter(
 export function setHabitFieldsInFrontmatter(
 	content: string,
 	id: string,
-	fields: Record<string, string | number>
+	fields: Record<string, string | number>,
+	key = "habits"
 ): string {
 	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!fm) return content;
 	const lines = fm[1].split(/\r?\n/);
-	const idx = lines.findIndex((l) => /^habits:\s*$/.test(l));
+	const idx = lines.findIndex((l) => new RegExp(`^${key}:\\s*$`).test(l));
 	if (idx < 0) return content;
 	const end = habitsBlockEnd(lines, idx);
 	const items: number[] = [];
@@ -734,11 +828,11 @@ export function setCategoryIconInFrontmatter(content: string, oldIcon: string, n
 /** Reorder the items in the `habits:` block to match `orderedIds`. Habits not
     named in the list keep their relative order, appended after the ordered ones.
     Category order follows habit order, so this also reorders categories. */
-export function reorderHabitsInFrontmatter(content: string, orderedIds: string[]): string {
+export function reorderHabitsInFrontmatter(content: string, orderedIds: string[], key = "habits"): string {
 	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!fm) return content;
 	const lines = fm[1].split(/\r?\n/);
-	const idx = lines.findIndex((l) => /^habits:\s*$/.test(l));
+	const idx = lines.findIndex((l) => new RegExp(`^${key}:\\s*$`).test(l));
 	if (idx < 0) return content;
 	const end = habitsBlockEnd(lines, idx);
 	const starts: number[] = [];

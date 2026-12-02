@@ -1,6 +1,6 @@
 import type { Reminder } from "@xyzlog/core";
 import type { AppConfig, TabLayout } from "./layout";
-import { defaultTabs } from "./layout";
+import { defaultBadStrip, defaultTabs } from "./layout";
 
 /** The three tracker files as raw text: parsing happens in the core, on the
    frontend side, so the logic stays single and shared. */
@@ -64,8 +64,10 @@ const DEFAULT_CONFIG = (): AppConfig => ({
 	todoSort: "date",
 	todoDraggable: false,
 	overdueTop: false,
+	dayEnd: "00:00",
 	activeTab: 0,
 	tabs: defaultTabs(),
+	badStrip: defaultBadStrip(),
 });
 
 /* ------------------------------------------------------------------ */
@@ -115,7 +117,12 @@ class TauriBackend implements Backend {
 	async getConfig(): Promise<AppConfig> {
 		await this.ready;
 		const cfg = await this.invoke<Partial<AppConfig>>("get_config");
-		return { ...DEFAULT_CONFIG(), ...cfg, tabs: cfg.tabs?.length ? cfg.tabs : defaultTabs() };
+		return {
+			...DEFAULT_CONFIG(),
+			...cfg,
+			tabs: cfg.tabs?.length ? cfg.tabs : defaultTabs(),
+			badStrip: { ...defaultBadStrip(), ...cfg.badStrip },
+		};
 	}
 	async setConfig(cfg: AppConfig): Promise<void> {
 		await this.ready;
@@ -214,6 +221,14 @@ habits:
 categories:
   - icon: lucide-pill
     name: Meds
+badhabits:
+  - id: cigarettes
+    name: Cigarettes
+    icon: lucide-cigarette
+    limit: 5
+  - id: coffee
+    name: Coffee
+    emoji: "☕"
 ---
 
 # Habits
@@ -229,6 +244,9 @@ categories:
 - [x] ${iso(0)} water
 - [x] ${iso(0)} water
 - [x] ${iso(0)} water
+- [x] ${ago(260)} cigarettes
+- [x] ${ago(95)} cigarettes
+- [x] ${ago(140)} coffee
 `,
 	todo: `# Todo
 
@@ -261,6 +279,18 @@ function iso(deltaDays: number): string {
 	const m = String(d.getMonth() + 1).padStart(2, "0");
 	const day = String(d.getDate()).padStart(2, "0");
 	return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/** a timestamped log line stamp "YYYY-MM-DD HH:mm" for `mins` ago (bad-habit
+   sample events, so the preview's "time since last" counter has something to
+   count up from). */
+function ago(mins: number): string {
+	const d = new Date(Date.now() - mins * 60_000);
+	const m = String(d.getMonth() + 1).padStart(2, "0");
+	const day = String(d.getDate()).padStart(2, "0");
+	const hh = String(d.getHours()).padStart(2, "0");
+	const mm = String(d.getMinutes()).padStart(2, "0");
+	return `${d.getFullYear()}-${m}-${day} ${hh}:${mm}`;
 }
 
 const LS_FILES = "xl.files";

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One swipeable bad-habit card: name, a live "time since last" chronometer and
+     today's count (tap to +1). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bad_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:padding="14dp">
+
+    <TextView
+        android:id="@+id/bad_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/space_grotesk"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:text="Cigarettes"
+        android:textColor="@color/th_text"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/bad_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:fontFamily="@font/roboto_mono"
+        android:letterSpacing="0.08"
+        android:text="SINCE LAST"
+        android:textColor="@color/th_text"
+        android:alpha="0.6"
+        android:textSize="9sp" />
+
+    <Chronometer
+        android:id="@+id/bad_timer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="@font/roboto_mono"
+        android:textStyle="bold"
+        android:text="00:00"
+        android:textColor="@color/th_accent_bright"
+        android:textSize="26sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/bad_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="44dp"
+            android:gravity="center"
+            android:background="@drawable/count_box"
+            android:fontFamily="@font/space_grotesk"
+            android:textStyle="bold"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text="0"
+            android:textColor="@color/th_text"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/bad_meta"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:fontFamily="@font/roboto_mono"
+            android:text="today"
+            android:textColor="@color/th_text"
+            android:alpha="0.6"
+            android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

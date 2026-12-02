@@ -82,6 +82,11 @@ const S = {
 		en: "Pin overdue tasks into a block above everything else in the task list.",
 		it: "Fissa le attività in ritardo in un blocco sopra tutto il resto nella lista.",
 	},
+	setDayEndName: { en: "End of day", it: "Fine giornata" },
+	setDayEndDesc: {
+		en: "The after-midnight time the day ends for habits and bad habits, as HH:mm (00:00 = midnight). A habit ticked before this time still counts for the previous day.",
+		it: "L'orario dopo mezzanotte in cui finisce il giorno per abitudini e vizi, come HH:mm (00:00 = mezzanotte). Un'abitudine segnata prima di quest'ora conta ancora per il giorno precedente.",
+	},
 	credit: { en: "created by eccerobot", it: "creato da eccerobot" },
 	// import TickTick
 	setImportName: { en: "Import from TickTick", it: "Importa da TickTick" },

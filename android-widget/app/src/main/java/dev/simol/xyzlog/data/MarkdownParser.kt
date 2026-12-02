@@ -1,6 +1,7 @@
 package dev.simol.xyzlog.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 /**
  * Kotlin mirror of packages/core/src/parser.ts (+ parts of viewmodel.ts).
@@ -9,7 +10,8 @@ import java.time.LocalDate
 object MarkdownParser {
 
     private val TODO_LINE = Regex("""^(\s*)- \[([ xX])]\s+(.*)$""")
-    private val LOG_LINE = Regex("""^-\s*\[[xX]]\s+(\d{4}-\d{2}-\d{2})\s+([a-z0-9-]+)\s*$""")
+    // `- [x] DATE id`, with an optional ` HH:mm` after the date (bad-habit events)
+    private val LOG_LINE = Regex("""^-\s*\[[xX]]\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s+([a-z0-9-]+)\s*$""")
     private val DUE = Regex("""📅\s*(\d{4}-\d{2}-\d{2})""")
     private val DONE = Regex("""✅\s*(\d{4}-\d{2}-\d{2})""")
     private val TIME = Regex("""⏰\s*(\d{1,2}:\d{2})""")
@@ -49,11 +51,12 @@ object MarkdownParser {
 
     /* ---------------- parsing ---------------- */
 
-    fun parseHabits(content: String): List<Habit> {
+    fun parseHabits(content: String, key: String = "habits", bad: Boolean = false): List<Habit> {
         val fm = FRONTMATTER.find(content)?.groupValues?.get(1) ?: return emptyList()
         val habits = mutableListOf<Habit>()
         var cur: MutableMap<String, String>? = null
         var inHabits = false
+        val keyRe = Regex("""^$key:\s*$""")
 
         fun push() {
             cur?.let { c ->
@@ -70,6 +73,8 @@ object MarkdownParser {
                             countable = c["countable"] == "true",
                             goal = maxOf(1, c["goal"]?.toIntOrNull() ?: 1),
                             reminders = parseTimeList(c["reminders"]),
+                            bad = bad || c["bad"] == "true",
+                            limit = maxOf(0, c["limit"]?.toIntOrNull() ?: 0),
                         )
                     )
                 }
@@ -78,7 +83,7 @@ object MarkdownParser {
         }
 
         for (line in fm.split(Regex("\r?\n"))) {
-            if (Regex("""^habits:\s*$""").matches(line)) {
+            if (keyRe.matches(line)) {
                 inHabits = true
                 continue
             }
@@ -133,18 +138,77 @@ object MarkdownParser {
         return cats
     }
 
+    fun parseBadHabits(content: String): List<Habit> = parseHabits(content, "badhabits", true)
+
     fun parseLog(content: String): HabitLog {
         val log = mutableMapOf<String, MutableMap<LocalDate, Int>>()
         for (line in content.split(Regex("\r?\n"))) {
             val m = LOG_LINE.find(line) ?: continue
             val date = parseDate(m.groupValues[1]) ?: continue
-            val byDate = log.getOrPut(m.groupValues[2]) { mutableMapOf() }
+            val byDate = log.getOrPut(m.groupValues[3]) { mutableMapOf() }
             byDate[date] = (byDate[date] ?: 0) + 1
         }
         return log
     }
 
-    fun logLine(date: LocalDate, habitId: String): String = "- [x] $date $habitId"
+    /** Latest event timestamp per id (time defaults to 00:00 for date-only lines). */
+    fun parseLastEvents(content: String): Map<String, LocalDateTime> {
+        val last = mutableMapOf<String, LocalDateTime>()
+        for (line in content.split(Regex("\r?\n"))) {
+            val m = LOG_LINE.find(line) ?: continue
+            val date = parseDate(m.groupValues[1]) ?: continue
+            val time = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { normalizeTime(it) } ?: "00:00"
+            val ts = date.atTime(time.substringBefore(':').toInt(), time.substringAfter(':').toInt())
+            val id = m.groupValues[3]
+            val prev = last[id]
+            if (prev == null || ts.isAfter(prev)) last[id] = ts
+        }
+        return last
+    }
+
+    fun countToday(log: HabitLog, id: String, today: LocalDate): Int = log[id]?.get(today) ?: 0
+
+    private val HHMM = Regex("""^(\d{1,2}):(\d{2})$""")
+
+    /**
+     * A custom "end of day" time as minutes after midnight (0 = real midnight).
+     * Parses "HH:mm"; junk/out-of-range → 0. Mirrors core `dayEndMinutes`.
+     */
+    fun dayEndMinutes(hhmm: String?): Int {
+        val m = hhmm?.trim()?.let { HHMM.matchEntire(it) } ?: return 0
+        val h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].toInt()
+        return if (h in 0..23 && min in 0..59) h * 60 + min else 0
+    }
+
+    /**
+     * Logical "today" for habits/bad habits: before the custom end-of-day time, a
+     * moment still belongs to the previous day. Mirrors core `logicalToday`.
+     */
+    fun logicalToday(endMin: Int, now: LocalDateTime = LocalDateTime.now()): LocalDate {
+        val date = now.toLocalDate()
+        return if (endMin > 0 && now.hour * 60 + now.minute < endMin) date.minusDays(1) else date
+    }
+
+    fun logLine(date: LocalDate, habitId: String, time: String? = null): String =
+        "- [x] $date" + (if (time != null) " $time" else "") + " $habitId"
+
+    /** Append one timestamped completion (bad-habit +1). */
+    fun appendEvent(content: String, date: LocalDate, habitId: String, time: String): String =
+        appendLine(content, logLine(date, habitId, time))
+
+    /** Remove the most recent completion for (date, id), any time (bad-habit -1). */
+    fun removeLastEvent(content: String, date: LocalDate, habitId: String): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        for (i in lines.indices.reversed()) {
+            val m = LOG_LINE.find(lines[i]) ?: continue
+            if (m.groupValues[1] == date.toString() && m.groupValues[3] == habitId) {
+                lines.removeAt(i)
+                return lines.joinToString("\n")
+            }
+        }
+        return content
+    }
 
     fun toggleLog(content: String, date: LocalDate, habitId: String): String {
         val target = logLine(date, habitId)
@@ -347,7 +411,7 @@ object MarkdownParser {
 
     fun collectReminders(data: TrackerData): List<Reminder> {
         val out = mutableListOf<Reminder>()
-        for (h in data.habits) for (t in h.reminders) {
+        for (h in data.habits + data.badHabits) for (t in h.reminders) {
             out.add(Reminder("habit", h.id, h.name, t))
         }
         for (t in data.todos) if (!t.done && t.due != null && t.time != null) {
@@ -376,7 +440,7 @@ object MarkdownParser {
         return end
     }
 
-    fun addHabitToFrontmatter(content: String, id: String, name: String, emoji: String = "", icon: String = ""): String {
+    fun addHabitToFrontmatter(content: String, id: String, name: String, emoji: String = "", icon: String = "", key: String = "habits"): String {
         val item = buildList {
             add("  - id: $id")
             add("    name: ${yamlValue(name)}")
@@ -384,23 +448,23 @@ object MarkdownParser {
             if (icon.isNotBlank()) add("    icon: $icon")
         }
         val fm = FRONTMATTER.find(content)
-            ?: return "---\nhabits:\n${item.joinToString("\n")}\n---\n$content"
+            ?: return "---\n$key:\n${item.joinToString("\n")}\n---\n$content"
         val lines = fm.groupValues[1].split(Regex("\r?\n")).toMutableList()
-        val idx = lines.indexOfFirst { Regex("""^habits:\s*(\[\s*])?\s*$""").matches(it) }
+        val idx = lines.indexOfFirst { Regex("""^$key:\s*(\[\s*])?\s*$""").matches(it) }
         if (idx < 0) {
-            lines.add("habits:"); lines.addAll(item)
+            lines.add("$key:"); lines.addAll(item)
         } else {
-            lines[idx] = "habits:"
+            lines[idx] = "$key:"
             lines.addAll(habitsBlockEnd(lines, idx), item)
         }
         return content.replace(fm.value, "---\n${lines.joinToString("\n")}\n---")
     }
 
-    fun removeHabitFromFrontmatter(content: String, id: String): String =
-        editHabitBlock(content, id) { _, _, _ -> null } // signals removal
+    fun removeHabitFromFrontmatter(content: String, id: String, key: String = "habits"): String =
+        editHabitBlock(content, id, key) { _, _, _ -> null } // signals removal
 
-    fun setHabitFieldsInFrontmatter(content: String, id: String, fields: Map<String, String>): String {
-        return editHabitBlock(content, id) { lines, start, stop ->
+    fun setHabitFieldsInFrontmatter(content: String, id: String, fields: Map<String, String>, key: String = "habits"): String {
+        return editHabitBlock(content, id, key) { lines, start, stop ->
             val keys = fields.keys.filter { it != "id" }
             var removed = 0
             for (i in stop - 1 downTo start + 1) {
@@ -423,10 +487,10 @@ object MarkdownParser {
      * Find the block of habit `id` and apply `op`. If `op` returns null (via the
      * removal variant) delete the block. Uses an internal sentinel.
      */
-    private fun editHabitBlock(content: String, id: String, op: (MutableList<String>, Int, Int) -> Any?): String {
+    private fun editHabitBlock(content: String, id: String, key: String = "habits", op: (MutableList<String>, Int, Int) -> Any?): String {
         val fm = FRONTMATTER.find(content) ?: return content
         val lines = fm.groupValues[1].split(Regex("\r?\n")).toMutableList()
-        val idx = lines.indexOfFirst { Regex("""^habits:\s*$""").matches(it) }
+        val idx = lines.indexOfFirst { Regex("""^$key:\s*$""").matches(it) }
         if (idx < 0) return content
         val end = habitsBlockEnd(lines, idx)
         val items = (idx + 1 until end).filter { Regex("""^\s*-\s+\w+:""").containsMatchIn(lines[it]) }

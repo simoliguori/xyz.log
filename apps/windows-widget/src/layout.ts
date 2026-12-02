@@ -50,6 +50,9 @@ export interface AppConfig {
 	todoDraggable: boolean;
 	/** pin overdue tasks to the top, statically, in every sort mode */
 	overdueTop: boolean;
+	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over
+	    here instead of at midnight ("00:00" = standard midnight) */
+	dayEnd: string;
 	opacity: number;
 	pinned: boolean;
 	autostart: boolean;
@@ -57,6 +60,19 @@ export interface AppConfig {
 	/** index of the tab left open, remembered between launches */
 	activeTab: number;
 	tabs: TabLayout[];
+	/** the bad-habits strip docked under the main window */
+	badStrip: BadStripConfig;
+}
+
+export interface BadStripConfig {
+	/** whether the strip window is shown (when there are bad habits to show) */
+	show: boolean;
+	/** strip window height in logical px */
+	height: number;
+}
+
+export function defaultBadStrip(): BadStripConfig {
+	return { show: true, height: 96 };
 }
 
 /** Columns of the widget grid. */

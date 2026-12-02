@@ -136,7 +136,10 @@ export interface Store {
 
 export interface RenderCtx {
 	data: TrackerData;
+	/** calendar date (for task due dates) */
 	today: string;
+	/** logical "today" for habits, honouring the custom end-of-day time */
+	habitToday: string;
 	lang: Lang;
 	dateFormat: DateFormat;
 	sort: TodoSort;
@@ -207,7 +210,7 @@ export function renderStats(host: HTMLElement, ctx: RenderCtx): void {
 	const open = data.todos.filter((t) => !t.done);
 	const overdue = open.filter((t) => t.due && t.due < today).length;
 	const habitsDone = data.habits.filter((h) => {
-		const v = buildHabitView(h, data.log, today);
+		const v = buildHabitView(h, data.log, ctx.habitToday);
 		return v.doneToday;
 	}).length;
 	const grid = el("div", { cls: "xl-stats" });
@@ -236,7 +239,7 @@ export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true):
 	}
 	const list = el("div", { cls: "xl-habit-scroll" });
 	const it = ctx.lang === "it";
-	const groups = buildHabitGroups(ctx.data, ctx.today);
+	const groups = buildHabitGroups(ctx.data, ctx.habitToday);
 	const flatIds = (order: number[]): string[] => order.flatMap((i) => groups[i].habits.map((v) => v.habit.id));
 
 	// Whole groups are draggable to reorder (grab a category anywhere, or a lone
@@ -445,14 +448,14 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 			if (atGoal) return;
 			playComplete();
 			counter.classList.add("xl-pop");
-			ctx.store.incrementHabit(habit.id, ctx.today);
+			ctx.store.incrementHabit(habit.id, ctx.habitToday);
 		};
 		row.appendChild(counter);
 		if (v.countToday > 0) {
 			const minus = el("button", { cls: "xl-count-minus", text: "−" });
 			minus.onclick = (e) => {
 				e.stopPropagation();
-				ctx.store.decrementHabit(habit.id, ctx.today);
+				ctx.store.decrementHabit(habit.id, ctx.habitToday);
 			};
 			row.appendChild(minus);
 		}
@@ -464,7 +467,7 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 				playComplete();
 				check.classList.add("xl-pop");
 			}
-			ctx.store.toggleHabit(habit.id, ctx.today);
+			ctx.store.toggleHabit(habit.id, ctx.habitToday);
 		};
 		row.appendChild(check);
 	}
@@ -600,7 +603,7 @@ function heatmap(counts: Map<string, number>, ctx: RenderCtx): HTMLElement {
 	const grid = el("div", { cls: "xl-heatmap-grid" });
 	const t0 = new Date();
 	const dow = (t0.getDay() + 6) % 7;
-	const monday = addDays(ctx.today, -dow);
+	const monday = addDays(ctx.habitToday, -dow);
 	const start = addDays(monday, -(weeks - 1) * 7);
 	let done = 0;
 	for (let w = 0; w < weeks; w++) {
@@ -608,12 +611,12 @@ function heatmap(counts: Map<string, number>, ctx: RenderCtx): HTMLElement {
 		for (let d = 0; d < 7; d++) {
 			const date = addDays(start, w * 7 + d);
 			const cell = el("div", { cls: "xl-cell", attr: { title: date } });
-			if (date > ctx.today) cell.classList.add("is-future");
+			if (date > ctx.habitToday) cell.classList.add("is-future");
 			else if (counts.has(date)) {
 				cell.classList.add("is-done");
 				done++;
 			}
-			if (date === ctx.today) cell.classList.add("is-today");
+			if (date === ctx.habitToday) cell.classList.add("is-today");
 			col.appendChild(cell);
 		}
 		grid.appendChild(col);
@@ -639,7 +642,7 @@ export function renderSingleHabit(host: HTMLElement, ctx: RenderCtx, habitId: st
 		return;
 	}
 	ctx.expanded.add(habit.id);
-	const v = buildHabitView(habit, ctx.data.log, ctx.today);
+	const v = buildHabitView(habit, ctx.data.log, ctx.habitToday);
 	section.appendChild(habitRow(v, ctx));
 	host.appendChild(section);
 }
@@ -1093,13 +1096,13 @@ function habitMenu(v: HabitView, ctx: RenderCtx): MenuEntry[] {
 	const counter = habit.countable || habit.goal > 1;
 	const items: MenuEntry[] = [];
 	if (counter) {
-		items.push({ label: "+1", icon: NF.plus, onClick: () => ctx.store.incrementHabit(habit.id, ctx.today) });
-		items.push({ label: "−1", icon: NF.minus, disabled: v.countToday <= 0, onClick: () => ctx.store.decrementHabit(habit.id, ctx.today) });
+		items.push({ label: "+1", icon: NF.plus, onClick: () => ctx.store.incrementHabit(habit.id, ctx.habitToday) });
+		items.push({ label: "−1", icon: NF.minus, disabled: v.countToday <= 0, onClick: () => ctx.store.decrementHabit(habit.id, ctx.habitToday) });
 	} else {
 		items.push({
 			label: v.doneToday ? (it ? "Segna da fare" : "Mark not done") : it ? "Segna fatto" : "Mark done",
 			icon: v.doneToday ? NF.undo : NF.check,
-			onClick: () => ctx.store.toggleHabit(habit.id, ctx.today),
+			onClick: () => ctx.store.toggleHabit(habit.id, ctx.habitToday),
 		});
 	}
 	items.push(null);
@@ -1214,7 +1217,7 @@ export function renderHistory(host: HTMLElement, ctx: RenderCtx): void {
 		host.appendChild(section);
 		return;
 	}
-	for (const group of buildHabitGroups(ctx.data, ctx.today)) {
+	for (const group of buildHabitGroups(ctx.data, ctx.habitToday)) {
 		if (group.category) {
 			section.appendChild(
 				el("div", { cls: "xl-hist-cat" }, [el("span", { text: group.category.name })])
@@ -1228,14 +1231,14 @@ export function renderHistory(host: HTMLElement, ctx: RenderCtx): void {
 function historyLine(v: HabitView, ctx: RenderCtx): HTMLElement {
 	const line = el("div", { cls: "xl-hist-line" });
 	line.appendChild(el("span", { cls: "xl-hist-name", text: v.habit.name, attr: { title: v.habit.name } }));
-	const s = streak(v.counts, ctx.today, v.habit.goal, v.habit.cadence);
+	const s = streak(v.counts, ctx.habitToday, v.habit.goal, v.habit.cadence);
 	if (s > 0) line.appendChild(el("span", { cls: "xl-streak", text: `${s}×` }));
 	const strip = el("div", { cls: "xl-hist-strip" });
 	const DAYS = 28;
 	for (let i = DAYS - 1; i >= 0; i--) {
-		const d = addDays(ctx.today, -i);
+		const d = addDays(ctx.habitToday, -i);
 		strip.appendChild(
-			el("div", { cls: `xl-cell ${v.counts.has(d) ? "is-done" : ""} ${d === ctx.today ? "is-today" : ""}`, attr: { title: d } })
+			el("div", { cls: `xl-cell ${v.counts.has(d) ? "is-done" : ""} ${d === ctx.habitToday ? "is-today" : ""}`, attr: { title: d } })
 		);
 	}
 	line.appendChild(strip);

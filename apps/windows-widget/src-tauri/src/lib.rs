@@ -2,9 +2,11 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
+};
 use tauri_plugin_notification::NotificationExt;
 
 mod config;
@@ -157,15 +159,32 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
 
 /* ------------------------- support ------------------------- */
 
+/// Dock the bad-habits strip flush under the main window: same x and width,
+/// just below it, at the configured height. Called on launch and whenever the
+/// main window moves or resizes. All in physical pixels so DPI stays correct.
+fn reposition_strip(main: &WebviewWindow, strip: &WebviewWindow, height: u32) {
+    if let (Ok(pos), Ok(size), Ok(scale)) =
+        (main.outer_position(), main.outer_size(), main.scale_factor())
+    {
+        let h = (height as f64 * scale).round() as u32;
+        let _ = strip.set_position(PhysicalPosition::new(pos.x, pos.y + size.height as i32));
+        let _ = strip.set_size(PhysicalSize::new(size.width, h));
+    }
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let strip_on = app.state::<AppState>().config.lock().unwrap().bad_strip.show;
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
+    let strip_item =
+        CheckMenuItem::with_id(app, "strip", "Bad habits strip", true, strip_on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &strip_item, &quit])?;
+    let strip_item = strip_item.clone();
     let _tray = TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
         .tooltip("xyz.log")
         .menu(&menu)
-        .on_menu_event(|app, event| match event.id.as_ref() {
+        .on_menu_event(move |app, event| match event.id.as_ref() {
             "show" => {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = if w.is_visible().unwrap_or(false) {
@@ -174,6 +193,29 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         let _ = w.show();
                         w.set_focus()
                     };
+                }
+            }
+            "strip" => {
+                let state = app.state::<AppState>();
+                let (on, height) = {
+                    let mut cfg = state.config.lock().unwrap();
+                    cfg.bad_strip.show = !cfg.bad_strip.show;
+                    (cfg.bad_strip.show, cfg.bad_strip.height)
+                };
+                if let Ok(dir) = app.path().app_config_dir() {
+                    let cfg = state.config.lock().unwrap().clone();
+                    let _ = config::save(&dir, &cfg);
+                }
+                let _ = strip_item.set_checked(on);
+                if let (Some(main), Some(strip)) =
+                    (app.get_webview_window("main"), app.get_webview_window("strip"))
+                {
+                    if on {
+                        reposition_strip(&main, &strip, height);
+                        let _ = strip.show();
+                    } else {
+                        let _ = strip.hide();
+                    }
                 }
             }
             "quit" => app.exit(0),
@@ -231,8 +273,13 @@ fn start_watcher(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // remember the window position and size between launches
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // remember the window position and size between launches (the strip is
+        // docked under main programmatically, so it's excluded from restore)
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_denylist(&["strip"])
+                .build(),
+        )
         // self-update from GitHub releases, and relaunch after installing
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -268,13 +315,36 @@ pub fn run() {
             let dir = app.path().app_config_dir()?;
             let cfg = config::load(&dir);
 
-            if let Some(window) = app.get_webview_window("main") {
-                gadget::set_opacity(&window, cfg.opacity);
+            let main = app.get_webview_window("main");
+            if let Some(window) = &main {
+                gadget::set_opacity(window, cfg.opacity);
                 if cfg.pinned {
-                    gadget::set_pinned(&window, true);
+                    gadget::set_pinned(window, true);
                 } else {
                     let _ = window.set_always_on_bottom(false);
                 }
+            }
+
+            // Bad-habits strip: a second window docked flush under the main one,
+            // mirroring its gadget state, repositioned whenever main moves/resizes.
+            if let (Some(main), Some(strip)) = (&main, app.get_webview_window("strip")) {
+                gadget::set_opacity(&strip, cfg.opacity);
+                if cfg.pinned {
+                    gadget::set_pinned(&strip, true);
+                }
+                reposition_strip(main, &strip, cfg.bad_strip.height);
+                if cfg.bad_strip.show {
+                    let _ = strip.show();
+                }
+                let height = cfg.bad_strip.height;
+                let strip_handle = strip.clone();
+                main.on_window_event(move |event| {
+                    if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
+                        if let Some(main) = strip_handle.app_handle().get_webview_window("main") {
+                            reposition_strip(&main, &strip_handle, height);
+                        }
+                    }
+                });
             }
 
             {

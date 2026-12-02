@@ -40,11 +40,40 @@ pub struct AppConfig {
     /// pin overdue tasks to the top, statically, in every sort mode
     #[serde(default)]
     pub overdue_top: bool,
+    /// custom end-of-day time "HH:mm" (habit day rolls over here; "00:00" = midnight)
+    #[serde(default = "default_day_end")]
+    pub day_end: String,
     /// index of the tab left open
     #[serde(default)]
     pub active_tab: u32,
     #[serde(default)]
     pub tabs: serde_json::Value,
+    /// the bad-habits strip docked under the main window
+    #[serde(default)]
+    pub bad_strip: BadStripConfig,
+}
+
+/// The docked bad-habits strip window (shown/hidden + its height).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadStripConfig {
+    #[serde(default = "default_true")]
+    pub show: bool,
+    #[serde(default = "default_strip_height")]
+    pub height: u32,
+}
+
+fn default_strip_height() -> u32 {
+    96
+}
+
+impl Default for BadStripConfig {
+    fn default() -> Self {
+        BadStripConfig {
+            show: true,
+            height: default_strip_height(),
+        }
+    }
 }
 
 fn default_lang() -> String {
@@ -61,6 +90,9 @@ fn default_notif_sound() -> String {
 }
 fn default_todo_sort() -> String {
     "date".into()
+}
+fn default_day_end() -> String {
+    "00:00".into()
 }
 fn default_accent() -> String {
     "#44437a".into()
@@ -89,8 +121,10 @@ impl Default for AppConfig {
             todo_sort: default_todo_sort(),
             todo_draggable: false,
             overdue_top: false,
+            day_end: default_day_end(),
             active_tab: 0,
             tabs: serde_json::Value::Null,
+            bad_strip: BadStripConfig::default(),
         }
     }
 }

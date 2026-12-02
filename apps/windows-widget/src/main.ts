@@ -2,9 +2,13 @@ import {
 	addHabitToFrontmatter,
 	appendLine,
 	collectReminders,
+	dayEndMinutes,
+	logicalToday,
 	logLine,
+	parseBadHabits,
 	parseCategories,
 	parseHabits,
+	parseLastEvents,
 	parseLog,
 	parseTodos,
 	Priority,
@@ -87,7 +91,7 @@ class App {
 	private backend: Backend = createBackend();
 	private config!: AppConfig;
 	private files: VaultFiles = { habits: "", log: "", todo: "" };
-	private data: TrackerData = { habits: [], categories: [], log: new Map(), todos: [] };
+	private data: TrackerData = { habits: [], categories: [], log: new Map(), todos: [], badHabits: [], lastEvent: new Map() };
 	private activeTab = 0;
 	private edit = false;
 	private showSettings = false;
@@ -228,6 +232,8 @@ class App {
 			categories: parseCategories(this.files.habits),
 			log: parseLog(this.files.log),
 			todos: parseTodos(this.files.todo),
+			badHabits: parseBadHabits(this.files.habits),
+			lastEvent: parseLastEvents(this.files.log),
 		};
 	}
 
@@ -317,10 +323,16 @@ class App {
 		reorderHabits: (orderedIds) => void this.mutate("habits", reorderHabitsInFrontmatter(this.files.habits, orderedIds)),
 	};
 
+	/** logical "today" for habits, honouring the custom end-of-day time */
+	private habitToday(): string {
+		return logicalToday(dayEndMinutes(this.config.dayEnd));
+	}
+
 	private ctx(): RenderCtx {
 		return {
 			data: this.data,
 			today: todayISO(),
+			habitToday: this.habitToday(),
 			lang: this.config.lang,
 			dateFormat: this.config.dateFormat,
 			sort: this.config.todoSort,
@@ -366,6 +378,12 @@ class App {
 
 	private setOverdueTop(on: boolean): void {
 		this.config.overdueTop = on;
+		this.saveConfig();
+		this.render();
+	}
+
+	private setDayEnd(value: string): void {
+		this.config.dayEnd = /^\d{1,2}:\d{2}$/.test(value) ? value : "00:00";
 		this.saveConfig();
 		this.render();
 	}
@@ -1129,6 +1147,27 @@ class App {
 		}
 
 		// prova notifica
+		// custom end-of-day: the habit/bad-habit day rolls over at this time
+		// instead of midnight (e.g. 03:00 → anything before 3am counts as "yesterday")
+		const dayEndRow = el("div", { cls: "xl-set-row" });
+		dayEndRow.appendChild(el("span", { cls: "xl-set-label", text: T("Fine giornata", "End of day") }));
+		const dayEndInput = el("input", {
+			cls: "xl-set-input",
+			attr: { type: "time", value: this.config.dayEnd || "00:00" },
+		}) as HTMLInputElement;
+		dayEndInput.onchange = () => this.setDayEnd(dayEndInput.value || "00:00");
+		dayEndRow.appendChild(dayEndInput);
+		panel.appendChild(dayEndRow);
+		panel.appendChild(
+			el("div", {
+				cls: "xl-set-hint",
+				text: T(
+					"L'orario dopo mezzanotte in cui il giorno finisce per abitudini e vizi (00:00 = mezzanotte).",
+					"The after-midnight time the day ends for habits and bad habits (00:00 = midnight)."
+				),
+			})
+		);
+
 		const testRow = el("div", { cls: "xl-set-row" });
 		testRow.appendChild(el("span", { cls: "xl-set-label", text: T("Prova notifica", "Test notification") }));
 		const testBtn = el("button", { cls: "xl-set-btn", text: T("Invia", "Send") });

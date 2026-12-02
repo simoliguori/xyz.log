@@ -67,12 +67,16 @@ test("collectReminders gathers habit and event reminders", () => {
 		countable: false,
 		goal: 2,
 		reminders: ["09:00", "21:00"],
+		bad: false,
+		limit: 0,
 	};
 	const data: TrackerData = {
 		habits: [habit],
+		badHabits: [],
 		categories: [],
 		log: new Map() as HabitLog,
 		todos: [todo("- [ ] Appointment 📅 2026-10-25 ⏰ 15:30")],
+		lastEvent: new Map(),
 	};
 	const rem = collectReminders(data);
 	assert.equal(rem.filter((r) => r.kind === "habit").length, 2);
@@ -93,6 +97,8 @@ test("buildHabitView computes doneToday with goal and the strip", () => {
 		countable: false,
 		goal: 2,
 		reminders: [],
+		bad: false,
+		limit: 0,
 	};
 	const log: HabitLog = new Map([["lamictal", new Map([[today, 2]])]]);
 	const v = buildHabitView(habit, log, today, 7);

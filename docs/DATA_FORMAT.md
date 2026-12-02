@@ -69,6 +69,27 @@ A parallel list giving a **name** to a group of habits that share an icon:
 - `icon`: the shared icon.
 - `name`: label shown above the group (editable by clicking it in the UI).
 
+### `badhabits:` (optional)
+
+A parallel list of **negative habits** — things you want to *cut down* (cigarettes,
+coffee). Same fields as a habit, plus:
+
+```yaml
+badhabits:
+  - id: cigarettes
+    name: Cigarettes
+    icon: lucide-cigarette
+    limit: 5          # optional soft daily cap (0/absent = just count)
+  - id: coffee
+    name: Coffee
+```
+
+- Each occurrence is logged (see below) with a **timestamp**, so clients can show a
+  live **"time since last"** counter and **today's count**.
+- `limit`: optional. When today's count exceeds it, clients flag the habit (red).
+- Bad habits never appear in the normal habit list; they have their own surfaces
+  (the desktop *bad-habits strip* and the Android *bad-habits widget*).
+
 ## 2. `Habit Log.md` — history
 
 One line per completion, strict format:

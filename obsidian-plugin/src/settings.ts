@@ -9,6 +9,9 @@ export interface TrackerSettings {
 	lang: Lang;
 	/** pin overdue tasks into a block above everything else in the task list */
 	overdueTop: boolean;
+	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over
+	    here instead of at midnight ("00:00" = standard midnight) */
+	dayEnd: string;
 }
 
 export const DEFAULT_SETTINGS: TrackerSettings = {
@@ -16,6 +19,7 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	heatmapWeeks: 52,
 	lang: "en",
 	overdueTop: false,
+	dayEnd: "00:00",
 };
 
 export class TrackerSettingTab extends PluginSettingTab {
@@ -81,6 +85,21 @@ export class TrackerSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.overdueTop)
 					.onChange(async (value) => {
 						this.plugin.settings.overdueTop = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshView();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(t("setDayEndName"))
+			.setDesc(t("setDayEndDesc"))
+			.addText((text) =>
+				text
+					.setPlaceholder("00:00")
+					.setValue(this.plugin.settings.dayEnd)
+					.onChange(async (value) => {
+						const v = value.trim();
+						this.plugin.settings.dayEnd = /^\d{1,2}:\d{2}$/.test(v) ? v : "00:00";
 						await this.plugin.saveSettings();
 						this.plugin.refreshView();
 					})

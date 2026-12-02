@@ -20,6 +20,10 @@ export interface Habit {
 	goal: number;
 	/** "HH:mm" daily reminder times (empty = no reminder) */
 	reminders: string[];
+	/** negative habit (cigarettes, coffee…): counted, "lower is better" */
+	bad: boolean;
+	/** optional soft daily cap for a bad habit (0 = just count, no limit) */
+	limit: number;
 }
 
 export interface Category {
@@ -67,7 +71,11 @@ export interface Todo {
 /** The three files combined, ready for the view-model. */
 export interface TrackerData {
 	habits: Habit[];
+	/** negative habits (tracked for "time since last" + daily count) */
+	badHabits: Habit[];
 	categories: Category[];
 	log: HabitLog;
 	todos: Todo[];
+	/** habit/bad-habit id -> latest event timestamp "YYYY-MM-DDTHH:mm" */
+	lastEvent: Map<string, string>;
 }

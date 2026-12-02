@@ -21,7 +21,7 @@
 	--th-prio-lowest: #5d7264;
 	--th-mono: "Roboto Mono", var(--font-monospace), monospace;
 	/* headline font: Space Grotesk (OFL), loaded from Google Fonts at the top of the file */
-	--th-serif: "NType82-Headline", "NType82 Headline", "NType 82", "Space Grotesk", var(--font-text), system-ui, sans-serif;
+	--th-serif: "Space Grotesk", var(--font-text), system-ui, sans-serif;
 
 	font-family: var(--th-mono);
 	color: var(--th-text);

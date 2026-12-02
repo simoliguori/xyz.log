@@ -2,8 +2,10 @@ import { App, FuzzySuggestModal, getIconIds, Modal, Platform, setIcon, TFile } f
 import type XyzlogPlugin from "./main";
 import {
 	addDays,
+	dayEndMinutes,
 	extractMedia,
 	isImagePath,
+	logicalToday,
 	mediaEmbed,
 	PRIORITY_EMOJI,
 	serializeTodo,
@@ -506,6 +508,11 @@ export class TrackerRenderer {
 		this.renderHabits(habitsCell, data);
 	}
 
+	/** Logical "today" for habits, honouring the custom end-of-day time. */
+	private habitToday(): string {
+		return logicalToday(dayEndMinutes(this.plugin.settings.dayEnd));
+	}
+
 	/** History overview: one compact row per habit, grouped by category. */
 	private renderHistoryCell(cell: HTMLElement, data: TrackerData, today: string): void {
 		const section = cell.createDiv({ cls: "th-section" });
@@ -577,7 +584,7 @@ export class TrackerRenderer {
 			return;
 		}
 		const section = root.createDiv({ cls: "th-section" });
-		this.renderHabitRow(section, habit, data.log.get(habit.id) ?? new Map(), todayISO());
+		this.renderHabitRow(section, habit, data.log.get(habit.id) ?? new Map(), this.habitToday());
 	}
 
 	/** Ordered habit groups: a category (icon shared by ≥2 habits) or a lone habit.
@@ -615,7 +622,7 @@ export class TrackerRenderer {
 			return;
 		}
 
-		const today = todayISO();
+		const today = this.habitToday();
 		const list = section.createDiv({ cls: "th-habit-scroll" });
 
 		const groups = this.buildHabitGroups(data);

@@ -3,7 +3,10 @@ main.js
 *.map
 .DS_Store
 
-# Font proprietario Nothing: non redistribuibile, resta solo in locale
+# Claude Code local tooling config (per-user settings, launch config)
+.claude/
+
+# Local proprietary font asset (not redistributable)
 android-widget/app/src/main/assets/fonts/*.otf
 
 # Android
