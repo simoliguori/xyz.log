@@ -493,26 +493,48 @@ body {
 	color: var(--xl-text);
 }
 
-/* pie counter: the BOX ITSELF is the pie — wedges radiate from the centre to the
-   square's edges and fill it as the daily goal is met (no inscribed circle) */
-.xl-count-pie {
+/* diagonal-slice counter: the BOX ITSELF is split into `goal` oblique bands by faint
+   grey dividers (always visible), and fills diagonally from the lower-left as the
+   daily goal is met. */
+.xl-count-slice {
 	padding: 0;
 	overflow: hidden;
 }
-.xl-pie {
+.xl-slice-svg {
 	width: 100%;
 	height: 100%;
 	display: block;
 }
-.xl-pie .xl-pie-on {
+.xl-slice-svg .xl-slice {
+	fill: transparent;
+	transition: fill 0.2s var(--xl-ease);
+}
+.xl-slice-svg .xl-slice.is-on {
 	/* same accent as a completed habit's filled square */
 	fill: var(--xl-accent);
-	transition: fill 0.25s var(--xl-ease);
 }
-.xl-pie .xl-pie-off {
-	/* empty wedge = the hollow box interior */
-	fill: transparent;
-	transition: fill 0.25s var(--xl-ease);
+.xl-slice-svg .xl-slice-line {
+	/* faint oblique divider, shown even before anything is checked off */
+	stroke: var(--xl-muted);
+	stroke-width: 1.5;
+	opacity: 0.3;
+	vector-effect: non-scaling-stroke;
+}
+/* a freshly-filled slice wipes in diagonally */
+.xl-slice-svg .xl-slice.xl-slice-anim {
+	transform-box: fill-box;
+	transform-origin: 0% 100%;
+	animation: xl-slice-in 0.28s var(--xl-ease);
+}
+@keyframes xl-slice-in {
+	from {
+		opacity: 0;
+		transform: scale(0.4);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
 }
 
 .xl-count-minus {
@@ -597,6 +619,49 @@ body {
 
 .xl-del:hover {
 	color: var(--xl-overdue);
+	opacity: 1;
+}
+
+/* Nerd Font icon button baseline */
+.xl-nf {
+	font-family: var(--xl-nerd);
+	background: transparent;
+	border: none;
+	cursor: pointer;
+	padding: 0 2px;
+	line-height: 1;
+}
+
+/* Nerd Font glyph used as a category/habit icon */
+.xl-nf-icon {
+	font-family: var(--xl-nerd);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+/* icon-picker tiles that hold a Nerd Font glyph */
+.xl-nf-tile {
+	font-family: var(--xl-nerd);
+	font-size: 18px;
+	line-height: 1;
+}
+
+/* reminder bell on a habit row: faint until hover, glows when a reminder is set */
+.xl-habit-bell {
+	color: var(--xl-muted);
+	font-size: 12px;
+	opacity: 0;
+	transition: opacity 0.15s var(--xl-ease), color 0.15s var(--xl-ease);
+}
+.xl-habit-row:hover .xl-habit-bell {
+	opacity: 0.7;
+}
+.xl-habit-bell:hover {
+	color: var(--xl-accent-bright);
+	opacity: 1;
+}
+.xl-habit-bell.is-on {
+	color: var(--xl-accent-bright);
 	opacity: 1;
 }
 
@@ -1329,6 +1394,18 @@ body {
 	font-weight: 700;
 }
 
+/* event time, shown softly to the right of a task */
+.xl-task-time {
+	color: var(--xl-muted);
+	opacity: 0.55;
+	font-size: 10px;
+	white-space: nowrap;
+	flex-shrink: 0;
+	padding-top: 2px;
+	letter-spacing: 0.04em;
+	font-variant-numeric: tabular-nums;
+}
+
 .xl-done-group summary {
 	font-size: 11px;
 	text-transform: uppercase;
@@ -1509,6 +1586,231 @@ body {
 	text-align: center;
 	padding-top: 6px;
 	border-top: 1px solid var(--xl-border);
+}
+
+/* settings sub-section header (e.g. the bad-habits manager) */
+.xl-set-section {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	color: var(--xl-muted);
+	margin-top: 10px;
+	padding-top: 8px;
+	border-top: 1px solid var(--xl-border);
+}
+
+/* bad-habits manager */
+.xl-bh-manage {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.xl-bh-item,
+.xl-bh-add {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.xl-bh-ico {
+	width: 26px;
+	height: 26px;
+	min-width: 26px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	border: 1px solid var(--xl-border);
+	background: transparent;
+	color: var(--xl-text);
+	cursor: pointer;
+	padding: 0;
+}
+.xl-bh-name {
+	flex: 1;
+	min-width: 0;
+	background: var(--xl-bg);
+	border: 1px solid var(--xl-border);
+	border-radius: 7px;
+	color: var(--xl-text);
+	font-family: var(--xl-mono);
+	font-size: 12px;
+	padding: 5px 8px;
+}
+.xl-bh-limit {
+	width: 46px;
+	background: var(--xl-bg);
+	border: 1px solid var(--xl-border);
+	border-radius: 7px;
+	color: var(--xl-text);
+	font-family: var(--xl-mono);
+	font-size: 12px;
+	padding: 5px 6px;
+	text-align: center;
+}
+.xl-bh-del {
+	background: transparent;
+	border: none;
+	color: var(--xl-muted);
+	cursor: pointer;
+	font-size: 16px;
+	padding: 0 4px;
+}
+.xl-bh-del:hover {
+	color: var(--xl-overdue);
+}
+
+/* settings import buttons (open the dedicated import screen) */
+.xl-import-btns {
+	display: flex;
+	gap: 6px;
+}
+
+/* bad-habits "tab" — looks like the real tabs but toggles the strip; a small check
+   box makes the on/off state explicit */
+.xl-tab-bad {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.xl-tab-check {
+	width: 13px;
+	height: 13px;
+	min-width: 13px;
+	border-radius: 4px;
+	border: 1.5px solid var(--xl-border);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 9px;
+	line-height: 1;
+	color: var(--xl-text);
+}
+.xl-tab-check.is-on {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+}
+
+/* ---------- import screen (TickTick / Todoist) ---------- */
+.xl-import-modal {
+	background: var(--xl-panel, var(--xl-bg));
+	border: 1px solid var(--xl-border);
+	border-radius: 14px;
+	padding: 18px;
+	width: min(360px, 88vw);
+	max-height: 86vh;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+.xl-import-title {
+	font-family: var(--xl-head, var(--xl-mono));
+	font-size: 16px;
+	color: var(--xl-text);
+}
+.xl-import-steps {
+	margin: 0;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--xl-muted);
+	line-height: 1.35;
+}
+.xl-import-link {
+	color: var(--xl-accent-bright);
+	font-size: 12px;
+	text-decoration: none;
+	align-self: flex-start;
+}
+.xl-import-link:hover {
+	text-decoration: underline;
+}
+.xl-import-file {
+	font-size: 11px;
+	color: var(--xl-muted);
+}
+.xl-import-status {
+	font-size: 11px;
+	color: var(--xl-muted);
+	min-height: 14px;
+}
+.xl-import-warn {
+	font-size: 11px;
+	color: var(--xl-text);
+	background: color-mix(in srgb, var(--xl-overdue) 16%, transparent);
+	border: 1px solid color-mix(in srgb, var(--xl-overdue) 40%, transparent);
+	border-radius: 8px;
+	padding: 6px 8px;
+}
+.xl-import-modes {
+	display: flex;
+	gap: 6px;
+}
+.xl-import-mode {
+	flex: 1;
+	background: var(--xl-bg);
+	border: 1px solid var(--xl-border);
+	border-radius: 8px;
+	color: var(--xl-muted);
+	font-family: var(--xl-mono);
+	font-size: 11px;
+	padding: 6px;
+	cursor: pointer;
+}
+.xl-import-mode.is-on {
+	border-color: var(--xl-accent);
+	color: var(--xl-text);
+	background: color-mix(in srgb, var(--xl-accent) 22%, transparent);
+}
+.xl-import-actions {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+	align-items: center;
+}
+.xl-import-cancel {
+	background: transparent;
+	border: none;
+	color: var(--xl-muted);
+	font-family: var(--xl-mono);
+	font-size: 12px;
+	cursor: pointer;
+}
+.xl-set-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+/* onboarding import affordance — a small, secondary addition under the vault link */
+.xl-onboard-import-label {
+	font-size: 10px;
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	color: var(--xl-muted);
+	text-align: center;
+	margin-top: 2px;
+}
+.xl-onboard-import {
+	display: flex;
+	gap: 6px;
+	justify-content: center;
+}
+.xl-onboard-import-btn {
+	background: transparent;
+	border: 1px solid var(--xl-border);
+	border-radius: 7px;
+	color: var(--xl-muted);
+	font-family: var(--xl-mono);
+	font-size: 11px;
+	padding: 4px 10px;
+	cursor: pointer;
+}
+.xl-onboard-import-btn:hover {
+	color: var(--xl-text);
+	border-color: var(--xl-accent);
 }
 
 .xl-set-credit {
@@ -1804,6 +2106,57 @@ body {
 }
 .xl-pop {
 	animation: xl-pop 0.3s ease;
+}
+
+/* animated left→right cross-out, shared by habits (right) and to-dos (left) so the
+   completion gesture mirrors on both columns. A line is drawn over the label and the
+   text grays out in sync; the persistent `.is-done` state takes over on re-render. */
+.xl-crossing {
+	position: relative;
+	color: var(--xl-muted); /* fades in step with the strike */
+	transition: color 0.26s var(--xl-ease);
+}
+.xl-crossing::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 50%;
+	width: 100%;
+	height: 1.5px;
+	background: currentColor;
+	transform: scaleX(0);
+	transform-origin: left center;
+	animation: xl-crossout 0.26s var(--xl-ease) forwards;
+	pointer-events: none;
+}
+@keyframes xl-crossout {
+	from { transform: scaleX(0); }
+	to { transform: scaleX(1); }
+}
+
+/* the reverse: un-check retracts the strike right→left and the text fades back in */
+.xl-uncrossing {
+	position: relative;
+	color: var(--xl-text);
+	text-decoration: none !important;
+	transition: color 0.26s var(--xl-ease);
+}
+.xl-uncrossing::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 50%;
+	width: 100%;
+	height: 1.5px;
+	background: currentColor;
+	transform: scaleX(1);
+	transform-origin: left center;
+	animation: xl-uncrossout 0.26s var(--xl-ease) forwards;
+	pointer-events: none;
+}
+@keyframes xl-uncrossout {
+	from { transform: scaleX(1); }
+	to { transform: scaleX(0); }
 }
 .xl-todo {
 	transition: max-height 0.22s ease, opacity 0.18s ease, padding 0.22s ease, margin 0.22s ease;

@@ -18,6 +18,7 @@ export const NF = {
 	exclaim: "", // exclamation — the "priority" affordance
 	sort: "", // sort-amount-asc
 	grip: "", // grip-lines (drag handle)
+	bell: "", // bell — recurring reminder/notification time
 } as const;
 
 /** Per-priority accent color (CSS custom properties defined in styles.css). */

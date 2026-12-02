@@ -31,7 +31,9 @@ import {
 import { createBackend, type Backend, type FileKey, type VaultFiles } from "./backend";
 import { dateField, datePlaceholder, DATE_FORMATS } from "./datefmt";
 import { clear, el } from "./dom";
-import { lucideIconNames, lucideSvg } from "./icons";
+import { NF_ICONS } from "./nficons";
+import { iconHtml } from "./icons";
+import { IMPORT_INFO, type ImportService, parseImport, tasksToMarkdown } from "./import";
 import { NF, PRIO_PICK } from "./nf";
 import { reorderTodoFile, insertTodoLine } from "./reorder";
 import { sortComparator, type TodoSort } from "./sort";
@@ -107,6 +109,7 @@ class App {
 	private collapsedGroups = new Set<string>();
 	private editing: Todo | null = null;
 	private iconPicker: { current: string; onChoose: (icon: string) => void } | null = null;
+	private importing: ImportService | null = null;
 	private onboardVault: string | null = null;
 	private root: HTMLElement;
 
@@ -318,6 +321,18 @@ class App {
 				"habits",
 				setHabitFieldsInFrontmatter(this.files.habits, id, { reminders: times.length ? serializeTimeList(times) : "" })
 			),
+		addBadHabit: (name, icon) => {
+			const existing = parseBadHabits(this.files.habits);
+			const base = slugifyHabitId(name);
+			let id = base;
+			let n = 2;
+			while (existing.some((h) => h.id === id)) id = `${base}-${n++}`;
+			void this.mutate("habits", addHabitToFrontmatter(this.files.habits, { id, name, icon }, "badhabits"));
+		},
+		deleteBadHabit: (id) => void this.mutate("habits", removeHabitFromFrontmatter(this.files.habits, id, "badhabits")),
+		setBadHabitFields: (id, fields) =>
+			void this.mutate("habits", setHabitFieldsInFrontmatter(this.files.habits, id, fields, "badhabits")),
+		toggleBadStrip: () => void this.toggleBadStrip(),
 		setCategoryName: (icon, name) => void this.mutate("habits", setCategoryNameInFrontmatter(this.files.habits, icon, name)),
 		setCategoryIcon: (oldIcon, newIcon) => void this.mutate("habits", setCategoryIconInFrontmatter(this.files.habits, oldIcon, newIcon)),
 		reorderHabits: (orderedIds) => void this.mutate("habits", reorderHabitsInFrontmatter(this.files.habits, orderedIds)),
@@ -338,6 +353,7 @@ class App {
 			sort: this.config.todoSort,
 			draggable: this.config.todoDraggable,
 			overdueTop: this.config.overdueTop,
+			badStripShown: this.config.badStrip.show,
 			setTodoSort: (s) => this.setTodoSort(s),
 			setTodoDraggable: (on) => this.setTodoDraggable(on),
 			setOverdueTop: (on) => this.setOverdueTop(on),
@@ -388,6 +404,15 @@ class App {
 		this.render();
 	}
 
+	/** Show/hide the docked bad-habits strip window (persisted + driven in Rust). */
+	private async toggleBadStrip(): Promise<void> {
+		const on = !this.config.badStrip.show;
+		this.config.badStrip.show = on;
+		this.saveConfig();
+		await this.backend.setBadStrip(on);
+		this.render();
+	}
+
 	private setTodoDraggable(on: boolean): void {
 		this.config.todoDraggable = on;
 		// a manual order needs a flat list; enabling it from the date view switches
@@ -413,6 +438,9 @@ class App {
 	/* ---------- render ---------- */
 
 	private render(): void {
+		// remember where every scroll container is scrolled, so a re-render (e.g.
+		// after ticking a habit/task) doesn't jump the view back to the top
+		const scroll = this.snapshotScroll();
 		// tear down any tile timers (header clock)
 		this.root.querySelectorAll(".xl-tile-body").forEach((n) => n.dispatchEvent(new Event("xl-dispose")));
 		clear(this.root);
@@ -423,6 +451,7 @@ class App {
 		this.root.classList.toggle("xl-intro", this.intro);
 		if (!this.config.folder) {
 			this.root.appendChild(this.onboarding());
+			if (this.importing) this.root.appendChild(this.importOverlay(this.importing));
 			return;
 		}
 		this.root.appendChild(this.topBar());
@@ -431,6 +460,36 @@ class App {
 		if (this.showSettings) this.root.appendChild(this.settingsOverlay());
 		if (this.editing) this.root.appendChild(this.taskModal(this.editing));
 		if (this.iconPicker) this.root.appendChild(this.iconPickerOverlay());
+		if (this.importing) this.root.appendChild(this.importOverlay(this.importing));
+		this.restoreScroll(scroll);
+	}
+
+	/** Snapshot the scrollTop of every scrolled element, keyed by its structural
+	   path from the root. The DOM is rebuilt identically on a tick, so the paths
+	   line up and the scroll position survives the re-render. */
+	private snapshotScroll(): Array<[string, number]> {
+		const out: Array<[string, number]> = [];
+		const walk = (node: Element, path: string) => {
+			for (let i = 0; i < node.children.length; i++) {
+				const child = node.children[i] as HTMLElement;
+				const p = `${path}/${i}`;
+				if (child.scrollTop > 0) out.push([p, child.scrollTop]);
+				walk(child, p);
+			}
+		};
+		walk(this.root, "");
+		return out;
+	}
+
+	private restoreScroll(snap: Array<[string, number]>): void {
+		for (const [path, top] of snap) {
+			let node: Element | undefined = this.root;
+			for (const seg of path.split("/").filter(Boolean)) {
+				node = node?.children[Number(seg)] as Element | undefined;
+				if (!node) break;
+			}
+			if (node) (node as HTMLElement).scrollTop = top;
+		}
 	}
 
 	/* ---------- lucide icon picker (like Obsidian) ---------- */
@@ -458,19 +517,18 @@ class App {
 		panel.appendChild(top);
 
 		const grid = el("div", { cls: "xl-icon-grid" });
-		const names = lucideIconNames();
 		const draw = (filter: string) => {
 			clear(grid);
 			const f = filter.trim().toLowerCase();
-			let shown = 0;
-			for (const name of names) {
-				if (f && !name.includes(f)) continue;
-				if (shown++ > 400) break; // cap for performance
-				const svg = lucideSvg(name, 18);
-				if (!svg) continue;
-				const b = el("button", { cls: "xl-icon-tile", attr: { title: name }, html: svg });
+			for (const ic of NF_ICONS) {
+				if (f && !ic.name.includes(f) && !ic.aliases.some((a) => a.includes(f))) continue;
+				const b = el("button", {
+					cls: "xl-icon-tile xl-nf-tile",
+					attr: { title: ic.name },
+					text: ic.glyph,
+				});
 				b.onclick = () => {
-					pk.onChoose("lucide-" + name);
+					pk.onChoose("nf-" + ic.name);
 					close();
 				};
 				grid.appendChild(b);
@@ -482,6 +540,152 @@ class App {
 		overlay.appendChild(panel);
 		requestAnimationFrame(() => search.focus());
 		return overlay;
+	}
+
+	/* ---------- import from TickTick / Todoist (dedicated screen) ---------- */
+
+	private importSteps(service: ImportService): string[] {
+		const it = this.config.lang === "it";
+		if (service === "ticktick") {
+			return it
+				? [
+						"Apri TickTick sul web o desktop e vai su Impostazioni → Backup.",
+						"Premi «Backup» e scarica il file .csv.",
+						"Torna qui e scegli quel file .csv qui sotto.",
+					]
+				: [
+						"Open TickTick (web or desktop) and go to Settings → Backup.",
+						"Click “Backup” and download the .csv file.",
+						"Come back here and pick that .csv file below.",
+					];
+		}
+		return it
+			? [
+					"Apri Todoist sul web e seleziona un progetto.",
+					"Menu del progetto (⋯) → «Esporta come CSV» e scarica il file.",
+					"Torna qui e scegli quel file .csv qui sotto (ripeti per ogni progetto).",
+				]
+			: [
+					"Open Todoist on the web and select a project.",
+					"Project menu (⋯) → “Export as CSV” and download the file.",
+					"Come back here and pick that .csv file below (repeat per project).",
+				];
+	}
+
+	private importOverlay(service: ImportService): HTMLElement {
+		const T = (i: string, e: string) => (this.config.lang === "it" ? i : e);
+		const info = IMPORT_INFO[service];
+		const close = () => {
+			this.importing = null;
+			this.render();
+		};
+		const overlay = el("div", { cls: "xl-overlay" });
+		overlay.onclick = (e) => {
+			if (e.target === overlay) close();
+		};
+		const panel = el("div", { cls: "xl-import-modal" });
+		panel.appendChild(el("div", { cls: "xl-import-title", text: T(`Importa da ${info.label}`, `Import from ${info.label}`) }));
+
+		// step-by-step instructions
+		const steps = el("ol", { cls: "xl-import-steps" });
+		for (const s of this.importSteps(service)) steps.appendChild(el("li", { text: s }));
+		panel.appendChild(steps);
+
+		// link to the export page
+		const link = el("a", {
+			cls: "xl-import-link",
+			text: T(`Apri ${info.label} →`, `Open ${info.label} →`),
+			attr: { href: info.url, target: "_blank", rel: "noopener noreferrer" },
+		});
+		panel.appendChild(link);
+
+		// file picker
+		const file = el("input", { cls: "xl-import-file", attr: { type: "file", accept: ".csv,text/csv" } }) as HTMLInputElement;
+		panel.appendChild(file);
+		const status = el("div", { cls: "xl-import-status" });
+		panel.appendChild(status);
+
+		// overwrite / append choice, only when xyz.log content already exists
+		const hasExisting = this.data.todos.length > 0 || this.data.habits.length > 0;
+		let mode: "append" | "overwrite" = "append";
+		if (hasExisting) {
+			panel.appendChild(
+				el("div", {
+					cls: "xl-import-warn",
+					text: T(
+						"Ci sono già contenuti xyz.log nel vault.",
+						"There's already xyz.log content in your vault."
+					),
+				})
+			);
+			const modeRow = el("div", { cls: "xl-import-modes" });
+			const mk = (val: "append" | "overwrite", label: string) => {
+				const b = el("button", { cls: `xl-import-mode ${val === mode ? "is-on" : ""}`, text: label });
+				b.onclick = () => {
+					mode = val;
+					modeRow.querySelectorAll(".xl-import-mode").forEach((n) => n.classList.remove("is-on"));
+					b.classList.add("is-on");
+				};
+				return b;
+			};
+			modeRow.append(
+				mk("append", T("Aggiungi", "Append")),
+				mk("overwrite", T("Sovrascrivi le attività", "Overwrite tasks"))
+			);
+			panel.appendChild(modeRow);
+		}
+
+		// actions
+		let parsed: ReturnType<typeof parseImport> = [];
+		const actions = el("div", { cls: "xl-import-actions" });
+		const importBtn = el("button", { cls: "xl-set-btn", text: T("Importa", "Import"), attr: { disabled: "true" } }) as HTMLButtonElement;
+		const cancel = el("button", { cls: "xl-import-cancel", text: T("Annulla", "Cancel") });
+		cancel.onclick = close;
+		importBtn.onclick = () => void this.runImport(parsed, mode);
+		actions.append(importBtn, cancel);
+		panel.appendChild(actions);
+
+		file.addEventListener("change", async () => {
+			const f = file.files?.[0];
+			if (!f) return;
+			const text = await f.text();
+			parsed = parseImport(service, text);
+			if (parsed.length === 0) {
+				status.textContent = T(
+					`Nessuna attività trovata. Assicurati che sia un CSV di ${info.label}.`,
+					`No tasks found. Make sure it's a ${info.label} CSV.`
+				);
+				importBtn.disabled = true;
+			} else {
+				const lists = new Set(parsed.map((t) => t.list)).size;
+				status.textContent = T(
+					`Trovate ${parsed.length} attività in ${lists} liste.`,
+					`Found ${parsed.length} tasks across ${lists} lists.`
+				);
+				importBtn.disabled = false;
+			}
+		});
+
+		overlay.appendChild(panel);
+		return overlay;
+	}
+
+	private async runImport(tasks: ReturnType<typeof parseImport>, mode: "append" | "overwrite"): Promise<void> {
+		if (!tasks.length) return;
+		const markdown = tasksToMarkdown(tasks);
+		// onboarding path: no vault linked yet → set up the data folder first
+		if (!this.config.folder) {
+			const parent = await this.backend.pickFolder();
+			if (!parent) return;
+			const path = await this.backend.createDataFolder(parent);
+			await this.setFolder(path);
+		}
+		const existing = this.files.todo ?? "";
+		const next =
+			mode === "overwrite" ? `${markdown}\n` : `${existing.replace(/\s*$/, "")}\n\n${markdown}\n`;
+		await this.mutate("todo", next);
+		this.importing = null;
+		this.render();
 	}
 
 	/* ---------- task edit popup (glass) ---------- */
@@ -695,12 +899,28 @@ class App {
 				el("div", {
 					cls: "xl-onboard-hint",
 					text: T(
-						"Scegli l'intero vault Obsidian: cerco la cartella «xyz.log».",
-						"Pick your whole Obsidian vault: I'll find the “xyz.log” folder."
+						"Scegli l'intero vault Obsidian: troverò o creerò la cartella «xyz.log».",
+						"Pick your whole Obsidian vault — I'll find or create the xyz.log folder."
 					),
 				})
 			);
 		}
+
+		// import straight from the intro — picks a vault/folder on first write if needed
+		card.appendChild(el("div", { cls: "xl-onboard-import-label", text: T("importa da", "import from") }));
+		const impRow = el("div", { cls: "xl-onboard-import" });
+		const ttb = el("button", { cls: "xl-onboard-import-btn", text: "TickTick" });
+		ttb.onclick = () => {
+			this.importing = "ticktick";
+			this.render();
+		};
+		const tdb = el("button", { cls: "xl-onboard-import-btn", text: "Todoist" });
+		tdb.onclick = () => {
+			this.importing = "todoist";
+			this.render();
+		};
+		impRow.append(ttb, tdb);
+		card.appendChild(impRow);
 
 		card.appendChild(
 			this.toggleRow(T("Avvia all'accensione", "Start on boot"), this.config.autostart, (on) => {
@@ -764,6 +984,18 @@ class App {
 			addTab.onclick = () => this.addTab();
 			tabs.appendChild(addTab);
 		}
+		// bad-habits "tab": looks like the others but is a toggle — a check shows its state
+		const badOn = this.config.badStrip.show;
+		const badTab = el("button", {
+			cls: `xl-tab xl-tab-bad ${badOn ? "is-active" : ""}`,
+			attr: { title: this.config.lang === "it" ? "Mostra/nascondi la striscia bad habits" : "Show/hide the bad-habits strip" },
+		});
+		badTab.append(
+			el("span", { cls: `xl-tab-check ${badOn ? "is-on" : ""}`, text: badOn ? "✓" : "" }),
+			el("span", { text: "Bad habits" })
+		);
+		badTab.onclick = () => void this.toggleBadStrip();
+		tabs.appendChild(badTab);
 		bar.appendChild(tabs);
 
 		const actions = el("div", { cls: "xl-actions" });
@@ -1168,6 +1400,91 @@ class App {
 			})
 		);
 
+		// ----- Bad habits manager (name + icon + daily limit, add/remove) -----
+		panel.appendChild(el("div", { cls: "xl-set-section", text: T("Vizi (bad habits)", "Bad habits") }));
+
+		const stripRow = el("div", { cls: "xl-set-row" });
+		stripRow.appendChild(el("span", { cls: "xl-set-label", text: T("Mostra la striscia", "Show the strip") }));
+		const stripTog = el("button", { cls: `xl-toggle ${this.config.badStrip.show ? "is-on" : ""}` }, [
+			el("span", { cls: "xl-toggle-knob" }),
+		]);
+		stripTog.onclick = () => void this.toggleBadStrip();
+		stripRow.appendChild(stripTog);
+		panel.appendChild(stripRow);
+
+		const bhList = el("div", { cls: "xl-bh-manage" });
+		for (const h of this.data.badHabits) {
+			const item = el("div", { cls: "xl-bh-item" });
+			const ico = el("button", {
+				cls: "xl-bh-ico",
+				html: h.icon ? iconHtml(h.icon, 16) ?? "" : "",
+				attr: { title: T("Cambia icona", "Change icon") },
+			});
+			if (!h.icon) ico.textContent = "◆";
+			ico.onclick = () => {
+				this.iconPicker = { current: h.icon ?? "", onChoose: (icon) => this.store.setBadHabitFields(h.id, { icon }) };
+				this.render();
+			};
+			const nm = el("input", { cls: "xl-bh-name", attr: { type: "text", value: h.name } }) as HTMLInputElement;
+			nm.onchange = () => {
+				const v = nm.value.trim();
+				if (v && v !== h.name) this.store.setBadHabitFields(h.id, { name: v });
+			};
+			const lim = el("input", {
+				cls: "xl-bh-limit",
+				attr: { type: "number", min: "0", value: String(h.limit || 0), title: T("Limite/giorno (0 = nessuno)", "Per-day limit (0 = none)") },
+			}) as HTMLInputElement;
+			lim.onchange = () => {
+				const n = Math.max(0, parseInt(lim.value || "0", 10) || 0);
+				this.store.setBadHabitFields(h.id, { limit: n === 0 ? "" : n });
+			};
+			const del = el("button", { cls: "xl-bh-del", text: "×", attr: { title: T("Elimina", "Delete") } });
+			del.onclick = () => {
+				if (confirm(T(`Eliminare "${h.name}"?`, `Delete "${h.name}"?`))) this.store.deleteBadHabit(h.id);
+			};
+			item.append(ico, nm, lim, del);
+			bhList.appendChild(item);
+		}
+		panel.appendChild(bhList);
+
+		const bhAdd = el("div", { cls: "xl-bh-add" });
+		const bhAddName = el("input", {
+			cls: "xl-bh-name",
+			attr: { type: "text", placeholder: T("Nuovo vizio…", "New bad habit…") },
+		}) as HTMLInputElement;
+		const bhAddBtn = el("button", { cls: "xl-set-btn", text: T("Aggiungi", "Add") });
+		const doAddBad = () => {
+			const v = bhAddName.value.trim();
+			if (!v) return;
+			this.store.addBadHabit(v);
+			bhAddName.value = "";
+		};
+		bhAddBtn.onclick = doAddBad;
+		bhAddName.onkeydown = (e) => {
+			if (e.key === "Enter") doAddBad();
+		};
+		bhAdd.append(bhAddName, bhAddBtn);
+		panel.appendChild(bhAdd);
+
+		// ----- Import -----
+		panel.appendChild(el("div", { cls: "xl-set-section", text: T("Importa", "Import") }));
+		const importRow = el("div", { cls: "xl-set-row" });
+		importRow.appendChild(el("span", { cls: "xl-set-label", text: T("Da un altro servizio", "From another app") }));
+		const impButtons = el("div", { cls: "xl-import-btns" });
+		const ttBtn = el("button", { cls: "xl-set-btn", text: "TickTick" });
+		ttBtn.onclick = () => {
+			this.importing = "ticktick";
+			this.render();
+		};
+		const tdBtn = el("button", { cls: "xl-set-btn", text: "Todoist" });
+		tdBtn.onclick = () => {
+			this.importing = "todoist";
+			this.render();
+		};
+		impButtons.append(ttBtn, tdBtn);
+		importRow.appendChild(impButtons);
+		panel.appendChild(importRow);
+
 		const testRow = el("div", { cls: "xl-set-row" });
 		testRow.appendChild(el("span", { cls: "xl-set-label", text: T("Prova notifica", "Test notification") }));
 		const testBtn = el("button", { cls: "xl-set-btn", text: T("Invia", "Send") });
@@ -1186,7 +1503,7 @@ class App {
 
 		const credit = el("div", {
 			cls: "xl-set-credit",
-			text: T("creato da eccerobot", "created by eccerobot"),
+			text: "credits: eccerobot.xyz",
 		});
 		panel.appendChild(credit);
 

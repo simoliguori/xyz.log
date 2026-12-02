@@ -693,7 +693,7 @@ private fun SettingsSheet(
             onClick = { Updater.checkManually(context) },
             colors = ButtonDefaults.buttonColors(containerColor = Tokens.bg2, contentColor = Tokens.text),
         ) { Text("Check for updates", fontFamily = MonoFont, fontSize = 12.sp) }
-        Text("v${BuildConfig.VERSION_NAME} · created by eccerobot", color = Tokens.muted, fontFamily = MonoFont, fontSize = 10.sp, modifier = Modifier.fillMaxWidth())
+        Text("v${BuildConfig.VERSION_NAME} · credits: eccerobot.xyz", color = Tokens.muted, fontFamily = MonoFont, fontSize = 10.sp, modifier = Modifier.fillMaxWidth())
     }
 }
 

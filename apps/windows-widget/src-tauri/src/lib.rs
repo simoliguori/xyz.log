@@ -146,6 +146,32 @@ fn set_pinned(window: WebviewWindow, on: bool) {
     gadget::set_pinned(&window, on);
 }
 
+/// Show or hide the docked bad-habits strip window from the main UI. Mirrors the
+/// tray "Bad habits strip" toggle (the tray check re-syncs on next launch).
+#[tauri::command]
+fn set_bad_strip(app: AppHandle, state: State<AppState>, on: bool) -> Result<(), String> {
+    let (height, has_folder) = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.bad_strip.show = on;
+        (cfg.bad_strip.height, !cfg.folder.trim().is_empty())
+    };
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let cfg = state.config.lock().unwrap().clone();
+    config::save(&dir, &cfg).map_err(|e| e.to_string())?;
+    if let (Some(main), Some(strip)) =
+        (app.get_webview_window("main"), app.get_webview_window("strip"))
+    {
+        // never show the strip before a vault is linked (onboarding)
+        if on && has_folder {
+            reposition_strip(&main, &strip, height);
+            let _ = strip.show();
+        } else {
+            let _ = strip.hide();
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
@@ -302,6 +328,7 @@ pub fn run() {
             notify_now,
             set_opacity,
             set_pinned,
+            set_bad_strip,
             set_autostart,
             obsidian_accent,
             windows_accent,
@@ -333,7 +360,8 @@ pub fn run() {
                     gadget::set_pinned(&strip, true);
                 }
                 reposition_strip(main, &strip, cfg.bad_strip.height);
-                if cfg.bad_strip.show {
+                // only dock the strip once a vault is linked — never over onboarding
+                if cfg.bad_strip.show && !cfg.folder.trim().is_empty() {
                     let _ = strip.show();
                 }
                 let height = cfg.bad_strip.height;

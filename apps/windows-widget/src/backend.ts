@@ -37,6 +37,8 @@ export interface Backend {
 	notify(title: string, body: string): Promise<void>;
 	setOpacity(pct: number): Promise<void>;
 	setPinned(on: boolean): Promise<void>;
+	/** show or hide the docked bad-habits strip window */
+	setBadStrip(on: boolean): Promise<void>;
 	setAutostart(on: boolean): Promise<void>;
 	/** open a vault note (path without `.md`, relative to the vault) in Obsidian */
 	openNote(source: string): Promise<void>;
@@ -161,6 +163,10 @@ class TauriBackend implements Backend {
 	async setPinned(on: boolean): Promise<void> {
 		await this.ready;
 		await this.invoke("set_pinned", { on });
+	}
+	async setBadStrip(on: boolean): Promise<void> {
+		await this.ready;
+		await this.invoke("set_bad_strip", { on });
 	}
 	async setAutostart(on: boolean): Promise<void> {
 		await this.ready;
@@ -360,6 +366,7 @@ class MockBackend implements Backend {
 	}
 	async setOpacity(_pct: number): Promise<void> {}
 	async setPinned(_on: boolean): Promise<void> {}
+	async setBadStrip(_on: boolean): Promise<void> {}
 	async setAutostart(_on: boolean): Promise<void> {}
 	async obsidianAccent(): Promise<string | null> {
 		return null;

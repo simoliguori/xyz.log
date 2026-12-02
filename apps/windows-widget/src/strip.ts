@@ -13,7 +13,7 @@ import {
 } from "@xyzlog/core";
 import { createBackend, type Backend } from "./backend";
 import { clear, el } from "./dom";
-import { lucideSvg } from "./icons";
+import { iconHtml } from "./icons";
 import type { AppConfig } from "./layout";
 
 /**
@@ -98,7 +98,7 @@ class Strip {
 			const count = countToday(this.log, h.id, today);
 			const over = h.limit > 0 && count > h.limit;
 
-			const glyph = h.icon ? lucideSvg(h.icon, 18) : null;
+			const glyph = h.icon ? iconHtml(h.icon, 18) : null;
 			const icon = glyph
 				? el("span", { cls: "xl-bhstrip-ico", html: glyph })
 				: el("span", { cls: "xl-bhstrip-ico", text: h.emoji || h.name.slice(0, 1) });

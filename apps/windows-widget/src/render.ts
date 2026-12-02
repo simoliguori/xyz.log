@@ -34,8 +34,8 @@ const PRIO_FROM_KEY: Record<PrioKey, Priority> = {
 	low: Priority.Low,
 	lowest: Priority.Lowest,
 };
-import { lucideSvg } from "./icons";
-import { playAdd, playComplete } from "./sfx";
+import { iconHtml, lucideSvg } from "./icons";
+import { playAdd, playComplete, playUncomplete } from "./sfx";
 
 /** Collapse the element (height → 0) then run `fn`, like in the plugin. */
 function collapseThenRun(node: HTMLElement, fn: () => void): void {
@@ -126,6 +126,12 @@ export interface Store {
 	deleteHabit(id: string): void;
 	setHabitFields(id: string, fields: Record<string, string | number>): void;
 	setHabitReminders(id: string, times: string[]): void;
+	/** bad-habit CRUD (stored under `badhabits:` in Habits.md) */
+	addBadHabit(name: string, icon?: string): void;
+	deleteBadHabit(id: string): void;
+	setBadHabitFields(id: string, fields: Record<string, string | number>): void;
+	/** show/hide the docked bad-habits strip window */
+	toggleBadStrip(): void;
 	/** rename a category (keyed by its shared icon) */
 	setCategoryName(icon: string, name: string): void;
 	/** change a category's icon (reassigns every member habit) */
@@ -146,6 +152,8 @@ export interface RenderCtx {
 	draggable: boolean;
 	/** pin overdue tasks on top in every sort mode */
 	overdueTop: boolean;
+	/** whether the docked bad-habits strip window is currently shown */
+	badStripShown: boolean;
 	setTodoSort: (s: TodoSort) => void;
 	setTodoDraggable: (on: boolean) => void;
 	setOverdueTop: (on: boolean) => void;
@@ -292,7 +300,7 @@ export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true):
 		if (group.category) {
 			const cs = group.category;
 			const cat = el("div", { cls: "xl-category" });
-			const iconSvg = lucideSvg(cs.icon, 13);
+			const iconSvg = iconHtml(cs.icon, 13);
 			const iconEl = el("span", { cls: "xl-category-icon xl-cat-editable", html: iconSvg ?? "", attr: { title: it ? "Cambia icona" : "Change icon" } });
 			if (!iconSvg) iconEl.textContent = "◆";
 			iconEl.onclick = (e) => {
@@ -360,7 +368,7 @@ function habitAddForm(ctx: RenderCtx): HTMLElement {
 	let chosenIcon = "";
 	const iconBtn = el("button", { cls: "xl-add-icon", attr: { title: ctx.lang === "it" ? "Scegli un'icona" : "Choose an icon" } });
 	const refreshIcon = () => {
-		const svg = chosenIcon ? lucideSvg(chosenIcon, 15) : null;
+		const svg = chosenIcon ? iconHtml(chosenIcon, 15) : null;
 		if (svg) iconBtn.innerHTML = svg;
 		else iconBtn.textContent = "◆";
 	};
@@ -389,66 +397,112 @@ function habitAddForm(ctx: RenderCtx): HTMLElement {
 }
 
 let pieSeq = 0;
-/** The counter BOX itself becomes a square pie: `goal` wedges radiating from the
-    centre to the box edges (clipped to the rounded square), `count` of them filled —
-    it fills the whole square as the habit is done through the day. */
-function pieCounter(count: number, goal: number): string {
-	const size = 100;
-	const c = size / 2;
-	const R = 75; // past the corners (≈70.7) so each wedge reaches the square edge
+type Pt = [number, number];
+/** Sutherland–Hodgman clip of a convex polygon against the half-plane f(p) >= 0. */
+function clipHalfPlane(poly: Pt[], f: (p: Pt) => number): Pt[] {
+	const out: Pt[] = [];
+	for (let i = 0; i < poly.length; i++) {
+		const a = poly[i];
+		const b = poly[(i + 1) % poly.length];
+		const fa = f(a);
+		const fb = f(b);
+		if (fa >= 0) out.push(a);
+		if ((fa >= 0) !== (fb >= 0)) {
+			const t = fa / (fa - fb);
+			out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+		}
+	}
+	return out;
+}
+/** The i-th of `n` diagonal (anti-diagonal) bands across the 100×100 box, as an SVG
+    polygon `points` string. Band i covers x+y ∈ [i/n·200, (i+1)/n·200]. */
+function slicePoints(i: number, n: number): string {
+	const a = (i / n) * 200;
+	const b = ((i + 1) / n) * 200;
+	let poly: Pt[] = [
+		[0, 0],
+		[100, 0],
+		[100, 100],
+		[0, 100],
+	];
+	poly = clipHalfPlane(poly, (p) => p[0] + p[1] - a);
+	poly = clipHalfPlane(poly, (p) => b - p[0] - p[1]);
+	return poly.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+}
+/** The counter BOX is split into `goal` diagonal slices by faint grey oblique lines
+    (always visible, even at 0). `count` slices are filled in, growing diagonally from
+    the lower-left corner — so e.g. 2×/day shows one oblique line, and completing one
+    fills the lower-left triangle. */
+function sliceCounter(count: number, goal: number): string {
 	const rx = 22; // rounded-square clip, matching the box's corner radius
 	const n = Math.max(1, goal);
 	const filled = Math.min(Math.max(0, count), n);
-	const polar = (deg: number): [number, number] => {
-		const rad = ((deg - 90) * Math.PI) / 180;
-		return [c + R * Math.cos(rad), c + R * Math.sin(rad)];
-	};
-	// ONE continuous slice for the filled fraction — no inter-wedge gaps, so there's
-	// no star/seam artefact at the centre and the fill is a single flat colour.
-	let body = "";
-	if (filled <= 0) {
-		body = "";
-	} else if (filled >= n) {
-		body = `<rect x="0" y="0" width="${size}" height="${size}" rx="${rx}" class="xl-pie-on"/>`;
-	} else {
-		const sweep = (filled / n) * 360;
-		const [x0, y0] = polar(0);
-		const [x1, y1] = polar(sweep);
-		const large = sweep > 180 ? 1 : 0;
-		body = `<path d="M${c},${c} L${x0.toFixed(2)},${y0.toFixed(2)} A${R},${R} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} Z" class="xl-pie-on"/>`;
+	let slices = "";
+	for (let i = 0; i < n; i++) {
+		slices += `<polygon points="${slicePoints(i, n)}" class="xl-slice ${i < filled ? "is-on" : ""}"/>`;
 	}
-	const id = `xl-pieclip-${++pieSeq}`;
-	return `<svg viewBox="0 0 ${size} ${size}" class="xl-pie" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="0" width="${size}" height="${size}" rx="${rx}"/></clipPath></defs><g clip-path="url(#${id})">${body}</g></svg>`;
+	let lines = "";
+	for (let i = 1; i < n; i++) {
+		const k = (i / n) * 200;
+		const seg = k <= 100 ? [k, 0, 0, k] : [100, k - 100, k - 100, 100];
+		lines += `<line x1="${seg[0]}" y1="${seg[1]}" x2="${seg[2]}" y2="${seg[3]}" class="xl-slice-line"/>`;
+	}
+	const id = `xl-sliceclip-${++pieSeq}`;
+	return `<svg viewBox="0 0 100 100" class="xl-slice-svg" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="0" width="100" height="100" rx="${rx}"/></clipPath></defs><g clip-path="url(#${id})">${slices}${lines}</g></svg>`;
+}
+/** Light up the next diagonal slice on the live SVG with a diagonal wipe-in, then run
+    the mutation (which re-renders in final state) once the animation has played. */
+function animateSliceFill(counter: HTMLElement, nextIndex: number, fn: () => void): void {
+	const poly = counter.querySelectorAll(".xl-slice")[nextIndex];
+	if (poly) poly.classList.add("is-on", "xl-slice-anim");
+	window.setTimeout(fn, 280);
 }
 
 function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	const { habit } = v;
 	const card = el("div", { cls: `xl-habit ${v.doneToday ? "is-done" : ""}` });
 	const row = el("div", { cls: "xl-habit-row" });
+	// the habit's label — hoisted so the complete handlers can play the cross-out on it
+	const nameEl = el("span", { cls: "xl-habit-name", text: habit.name, attr: { title: habit.name } });
 
 	const counterMode = habit.countable || habit.goal > 1;
 	if (counterMode) {
 		const counter = el("button", { cls: `xl-count ${v.doneToday ? "is-done" : ""}` });
-		if (habit.goal > 1) {
+		const sliced = habit.goal > 1;
+		if (sliced) {
 			counter.setAttribute("title", `${v.countToday}/${habit.goal}`);
 			if (v.doneToday) {
 				// completed: same filled accent square + check as the other habits
 				counter.textContent = "✓";
 			} else {
-				// otherwise a pie inside the square, one wedge per completion
-				counter.classList.add("xl-count-pie");
-				counter.innerHTML = pieCounter(v.countToday, habit.goal);
+				// diagonal slices: faint oblique dividers always shown, filled diagonally
+				counter.classList.add("xl-count-slice");
+				counter.innerHTML = sliceCounter(v.countToday, habit.goal);
 			}
 		} else {
 			counter.textContent = String(v.countToday);
 		}
-		const atGoal = !habit.countable && v.countToday >= habit.goal;
+		const inc = () => ctx.store.incrementHabit(habit.id, ctx.habitToday);
 		counter.onclick = (e) => {
 			e.stopPropagation();
-			if (atGoal) return;
+			if (sliced) {
+				// goal-based (e.g. 2×/day): once complete, clicking again un-checks it —
+				// one step back, with the falling sound and the strike retracting
+				if (v.doneToday) {
+					playUncomplete();
+					nameEl.classList.add("xl-uncrossing");
+					window.setTimeout(() => ctx.store.decrementHabit(habit.id, ctx.habitToday), 260);
+					return;
+				}
+				playComplete();
+				// the tick that completes it crosses the name out (normal check animation)
+				if (v.countToday + 1 >= habit.goal) nameEl.classList.add("xl-crossing");
+				animateSliceFill(counter, v.countToday, inc);
+				return;
+			}
+			// free count (unlimited): every click is just +1 (the − button removes one)
 			playComplete();
-			counter.classList.add("xl-pop");
-			ctx.store.incrementHabit(habit.id, ctx.habitToday);
+			window.setTimeout(inc, 180);
 		};
 		row.appendChild(counter);
 		if (v.countToday > 0) {
@@ -463,17 +517,28 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 		const check = el("button", { cls: `xl-check ${v.doneToday ? "is-done" : ""}`, text: v.doneToday ? "✓" : "" });
 		check.onclick = (e) => {
 			e.stopPropagation();
+			const run = () => ctx.store.toggleHabit(habit.id, ctx.habitToday);
 			if (!v.doneToday) {
+				// mirror the to-do: fill the box + cross the name out left→right, no enlarge
 				playComplete();
-				check.classList.add("xl-pop");
+				check.textContent = "✓";
+				check.classList.add("is-done");
+				nameEl.classList.add("xl-crossing");
+				window.setTimeout(run, 280);
+			} else {
+				// un-check: falling sound + the strike retracting, then flip the state
+				playUncomplete();
+				check.classList.remove("is-done");
+				check.textContent = "";
+				nameEl.classList.add("xl-uncrossing");
+				window.setTimeout(run, 260);
 			}
-			ctx.store.toggleHabit(habit.id, ctx.habitToday);
 		};
 		row.appendChild(check);
 	}
 
 	// no icon for a single habit: icons are only for the category
-	row.appendChild(el("span", { cls: "xl-habit-name", text: habit.name, attr: { title: habit.name } }));
+	row.appendChild(nameEl);
 	if (v.streak > 0) row.appendChild(el("span", { cls: "xl-streak", text: `${v.streak}×` }));
 
 	const strip = el("div", { cls: "xl-strip" });
@@ -486,6 +551,29 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 		);
 	}
 	row.appendChild(strip);
+
+	// bell: set the recurring reminder time(s); glows when any reminder is set
+	const bell = el("button", {
+		cls: `xl-nf xl-habit-bell ${habit.reminders.length ? "is-on" : ""}`,
+		text: NF.bell,
+		attr: {
+			title:
+				ctx.lang === "it"
+					? habit.reminders.length
+						? `Promemoria: ${habit.reminders.join(", ")}`
+						: "Imposta l'orario del promemoria"
+					: habit.reminders.length
+						? `Reminders: ${habit.reminders.join(", ")}`
+						: "Set reminder time",
+		},
+	});
+	bell.onclick = (e) => {
+		e.stopPropagation();
+		ctx.expanded.add(habit.id);
+		ctx.settingsOpen.add(`s:${habit.id}`);
+		ctx.rerender();
+	};
+	row.appendChild(bell);
 
 	const del = el("button", { cls: "xl-del", text: "×" });
 	del.onclick = (e) => {
@@ -1145,8 +1233,9 @@ function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 			return;
 		}
 		playComplete();
-		check.classList.add("is-done", "xl-pop");
+		check.classList.add("is-done");
 		check.textContent = "✓";
+		text.classList.add("xl-crossing"); // left→right strike before the row collapses
 		collapseThenRun(wrap, () => ctx.store.toggleTodo(todo));
 	};
 	row.appendChild(check);
@@ -1175,10 +1264,14 @@ function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 		openContextMenu(e.clientX, e.clientY, todoMenu(todo, ctx));
 	};
 
-	if (todo.due || todo.time) {
-		const overdue = !todo.done && !!todo.due && todo.due < ctx.today;
-		const dateText = todo.due ? (todo.due === ctx.today ? ui("dueToday", ctx.lang) : formatDue(todo.due, ctx.lang)) : "";
-		row.appendChild(el("span", { cls: `xl-due ${overdue ? "is-overdue" : ""}`, text: [dateText, todo.time].filter(Boolean).join(" ") }));
+	if (todo.due) {
+		const overdue = !todo.done && todo.due < ctx.today;
+		const dateText = todo.due === ctx.today ? ui("dueToday", ctx.lang) : formatDue(todo.due, ctx.lang);
+		row.appendChild(el("span", { cls: `xl-due ${overdue ? "is-overdue" : ""}`, text: dateText }));
+	}
+	// event time shown softly to the right of the task
+	if (todo.time) {
+		row.appendChild(el("span", { cls: "xl-task-time", text: todo.time }));
 	}
 	const del = el("button", { cls: "xl-del", text: "×" });
 	del.onclick = (e) => {
