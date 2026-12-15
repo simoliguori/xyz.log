@@ -1,25 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Bad-habits widget. Like the desktop Overview dock, the chips float directly on
+     the wallpaper as standalone micro-chip buttons — no card backdrop behind them. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_glass_bg"
-    android:padding="6dp">
+    android:background="@android:color/transparent"
+    android:padding="4dp">
 
-    <StackView
-        android:id="@+id/stack"
+    <ListView
+        android:id="@+id/bad_list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:loopViews="true"
-        android:gravity="center" />
+        android:clipToPadding="false"
+        android:paddingTop="2dp"
+        android:divider="@null"
+        android:dividerHeight="0dp" />
 
     <TextView
         android:id="@+id/empty"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
-        android:fontFamily="@font/roboto_mono"
         android:text="No bad habits yet"
-        android:textColor="@color/th_accent_bright"
+        android:textColor="@color/th_muted"
         android:textSize="13sp" />
 </FrameLayout>

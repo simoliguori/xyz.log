@@ -31,7 +31,7 @@ pub struct AppConfig {
     /// id of the sound played when a reminder fires ("none" to stay silent)
     #[serde(default = "default_notif_sound")]
     pub notif_sound: String,
-    /// To-do ordering ("date" | "added-desc" | ... )
+    /// Task ordering ("date" | "added-desc" | ... )
     #[serde(default = "default_todo_sort")]
     pub todo_sort: String,
     /// manual drag-to-reorder on top of the sort
@@ -57,7 +57,8 @@ pub struct AppConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BadStripConfig {
-    #[serde(default = "default_true")]
+    /// Off by default — the bad-habits strip is opt-in, toggled from the top bar.
+    #[serde(default)]
     pub show: bool,
     #[serde(default = "default_strip_height")]
     pub height: u32,
@@ -70,7 +71,7 @@ fn default_strip_height() -> u32 {
 impl Default for BadStripConfig {
     fn default() -> Self {
         BadStripConfig {
-            show: true,
+            show: false,
             height: default_strip_height(),
         }
     }

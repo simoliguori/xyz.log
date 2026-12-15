@@ -142,9 +142,29 @@ export function toggleLog(content: string, date: string, habitId: string): strin
 	return lines.join("\n");
 }
 
+/** Nesting depth of a task line from its leading whitespace: one tab (our own
+    subtask indent) = one level, otherwise every 2 spaces = one level. */
+export function indentDepth(ws: string): number {
+	let depth = 0;
+	let spaces = 0;
+	for (const ch of ws) {
+		if (ch === "\t") {
+			depth++;
+			spaces = 0;
+		} else if (ch === " ") {
+			if (++spaces === 2) {
+				depth++;
+				spaces = 0;
+			}
+		}
+	}
+	return depth;
+}
+
 export function parseTodoLine(line: string, lineNo: number): Todo | null {
 	const m = line.match(TODO_LINE_RE);
 	if (!m) return null;
+	const depth = indentDepth(m[1]);
 	const done = m[2].toLowerCase() === "x";
 	const rest = m[3];
 
@@ -177,7 +197,7 @@ export function parseTodoLine(line: string, lineNo: number): Todo | null {
 
 	const tags = [...text.matchAll(/#[\w/-]+/g)].map((t) => t[0]);
 
-	return { raw: line, lineNo, done, text, due, time, doneDate, priority, tags };
+	return { raw: line, lineNo, depth, done, text, due, time, doneDate, priority, tags };
 }
 
 /**

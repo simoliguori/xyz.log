@@ -101,6 +101,52 @@ pub fn create_data_folder(parent: &str) -> std::io::Result<String> {
     Ok(dir.to_string_lossy().to_string())
 }
 
+/// Obsidian's configured attachment folder, resolved to an absolute path inside
+/// the vault. Reads `.obsidian/app.json` → `attachmentFolderPath`:
+///   "" / "/"            → the vault root (no dedicated attachment folder)
+///   "./" or "./sub"     → note-relative; no note here, so best-effort to the
+///                         vault root (+ "sub")
+///   "name" / "a/b"      → that folder, relative to the vault root
+/// Falls back to the vault root when the setting is missing or unreadable.
+pub fn attachment_base(vault: &str) -> PathBuf {
+    let root = Path::new(vault).to_path_buf();
+    let rel = std::fs::read_to_string(root.join(".obsidian").join("app.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| {
+            v.get("attachmentFolderPath")
+                .and_then(|p| p.as_str())
+                .map(|s| s.to_string())
+        })
+        .unwrap_or_default();
+    let rel = rel.trim();
+    if rel.is_empty() || rel == "/" {
+        return root;
+    }
+    // note-relative settings have no note to anchor to here: drop the "./"
+    let rel = rel.strip_prefix("./").unwrap_or(rel).trim_matches('/');
+    if rel.is_empty() {
+        return root;
+    }
+    root.join(rel)
+}
+
+/// Create the data folder inside the vault's Obsidian attachment folder
+/// (`<vault>/<attachmentFolderPath>/xyz.log`), creating the attachment folder
+/// itself if it's missing. Falls back to the vault root when no attachment
+/// folder is configured. Returns the created folder's path.
+pub fn create_data_folder_in_vault(vault: &str) -> std::io::Result<String> {
+    if vault.trim().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "no vault",
+        ));
+    }
+    let base = attachment_base(vault);
+    std::fs::create_dir_all(&base)?;
+    create_data_folder(&base.to_string_lossy())
+}
+
 /// Read Obsidian's accent color by walking up from the data folder until it finds
 /// `.obsidian/appearance.json`. Returns a `#rrggbb` hex or None.
 pub fn obsidian_accent(folder: &str) -> Option<String> {
@@ -210,6 +256,18 @@ pub fn open_note(folder: &str, note: &str) -> std::io::Result<()> {
         // vault not found: let Obsidian resolve the path in the last open vault
         None => format!("obsidian://open?file={}", url_encode(note)),
     };
+    #[cfg(windows)]
+    let mut cmd = std::process::Command::new("explorer");
+    #[cfg(target_os = "macos")]
+    let mut cmd = std::process::Command::new("open");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(url).spawn().map(|_| ())
+}
+
+/// Open an http(s) URL in the user's default browser (used by the import help
+/// links). Same OS-open mechanism as `open_note`, no vault required.
+pub fn open_url(url: &str) -> std::io::Result<()> {
     #[cfg(windows)]
     let mut cmd = std::process::Command::new("explorer");
     #[cfg(target_os = "macos")]

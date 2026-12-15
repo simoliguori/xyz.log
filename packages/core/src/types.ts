@@ -49,6 +49,8 @@ export interface Todo {
 	/** full original line, used to identify the task on toggle */
 	raw: string;
 	lineNo: number;
+	/** nesting level from the line's indentation (0 = top-level, 1+ = subtask) */
+	depth: number;
 	done: boolean;
 	/** text without the emoji fields (#tags stay inline) */
 	text: string;

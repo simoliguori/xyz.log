@@ -239,6 +239,18 @@ object MarkdownParser {
         return content.split(Regex("\r?\n")).filter { it.trim() != target }.joinToString("\n")
     }
 
+    /** Nesting depth of a task line from its leading whitespace: a tab = one level,
+        otherwise every 2 spaces = one level. */
+    private fun indentDepth(ws: String): Int {
+        var depth = 0
+        var spaces = 0
+        for (ch in ws) {
+            if (ch == '\t') { depth++; spaces = 0 }
+            else if (ch == ' ') { spaces++; if (spaces == 2) { depth++; spaces = 0 } }
+        }
+        return depth
+    }
+
     fun parseTodoLine(line: String): Todo? {
         val m = TODO_LINE.find(line) ?: return null
         val done = m.groupValues[2].lowercase() == "x"
@@ -255,7 +267,7 @@ object MarkdownParser {
         var text = rest.replace(DUE, "").replace(DONE, "").replace(TIME, "")
         text = text.replace(PRIO_CHARS, "").replace(Regex("""\s{2,}"""), " ").trim()
 
-        return Todo(line, done, text, due, time, doneDate, priority)
+        return Todo(line, done, text, due, time, doneDate, priority, depth = indentDepth(m.groupValues[1]))
     }
 
     fun parseTodos(content: String): List<Todo> {
@@ -380,8 +392,9 @@ object MarkdownParser {
      */
     fun groupTodos(todos: List<Todo>, today: LocalDate): List<Pair<TodoGroup, List<Todo>>> {
         val week = today.plusDays(7)
-        // tasks exported from a note have their own section (groupBySource)
-        val open = todos.filter { !it.done && it.source == null }
+        // tasks exported from a note have their own section (groupBySource); only
+        // top-level tasks are bucketed — subtasks ride under their parent (indented)
+        val open = todos.filter { it.depth == 0 && !it.done && it.source == null }
         fun datedSort(t: Todo) = (t.due?.toString() ?: "9999") + (t.time ?: "99:99") + t.priority.ordinal
         val buckets = linkedMapOf(
             TodoGroup.TODAY to open.filter { it.due == today },
@@ -394,9 +407,23 @@ object MarkdownParser {
             .filter { it.value.isNotEmpty() }
             .map { (g, list) ->
                 // no date: newest on top (new tasks are appended at the end of the file)
-                g to if (g == TodoGroup.NODATE) list.reversed()
+                val sorted = if (g == TodoGroup.NODATE) list.reversed()
                 else list.sortedBy { datedSort(it) }
+                g to sorted.flatMap { withSubtasks(todos, it) }
             }
+    }
+
+    /** A top-level task followed by its open descendants (document order), indented. */
+    private fun withSubtasks(todos: List<Todo>, top: Todo): List<Todo> {
+        val i = todos.indexOf(top)
+        if (i < 0) return listOf(top)
+        val out = mutableListOf(top)
+        var j = i + 1
+        while (j < todos.size && todos[j].depth > top.depth) {
+            if (!todos[j].done) out.add(todos[j])
+            j++
+        }
+        return out
     }
 
     /**

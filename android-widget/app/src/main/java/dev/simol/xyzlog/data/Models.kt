@@ -55,6 +55,8 @@ data class Todo(
     val description: String? = null,
     /** vault path (no `.md`) of the note the task was exported from (heading `## [[Note]]`) */
     val source: String? = null,
+    /** nesting level from the line's indentation (0 = top-level, 1+ = subtask) */
+    val depth: Int = 0,
 )
 
 /** Open tasks exported from one note (mirror of core::SourceGroup). */

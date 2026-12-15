@@ -30,7 +30,7 @@ export const PRIORITY_LABEL: Record<Priority, { en: string; it: string }> = {
 export const UI = {
 	habits: { en: "Habits", it: "Abitudini" },
 	tasks: { en: "Tasks", it: "Attività" },
-	todos: { en: "To-do", it: "Todo" },
+	todos: { en: "Tasks", it: "Attività" },
 	history: { en: "History", it: "Cronologia" },
 	today: { en: "Today", it: "Oggi" },
 	allDone: { en: "All done", it: "Tutto fatto" },

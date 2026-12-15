@@ -28,11 +28,33 @@ function sortDated(a: Todo, b: Todo): number {
 	return a.priority - b.priority;
 }
 
-/** Group open tasks by due date, with the ordering above (future over missed). */
+/** The open descendants that follow a task in document order (its subtree).
+    Subtasks are contiguous after their parent, deeper than it, until the next
+    task at the same or a shallower level. */
+function openSubtree(todos: Todo[], parent: Todo): Todo[] {
+	const i = todos.indexOf(parent);
+	if (i < 0) return [];
+	const out: Todo[] = [];
+	for (let j = i + 1; j < todos.length && todos[j].depth > parent.depth; j++) {
+		if (!todos[j].done) out.push(todos[j]);
+	}
+	return out;
+}
+
+/** A top-level task immediately followed by its open subtasks, indented. */
+function withSubtasks(todos: Todo[], top: Todo): Todo[] {
+	return [top, ...openSubtree(todos, top)];
+}
+
+/**
+ * Group open tasks by due date, with the ordering above (future over missed).
+ * Only top-level tasks are bucketed/sorted; subtasks ride along under their
+ * parent (indented at render time) rather than scattering into their own groups.
+ */
 export function groupTodos(todos: Todo[], today: string): TodoGroup[] {
 	const week = addDays(today, 7);
 	// tasks exported from a note have their own section (groupTodosBySource)
-	const open = todos.filter((t) => !t.done && !t.source);
+	const open = todos.filter((t) => t.depth === 0 && !t.done && !t.source);
 	const buckets: Record<TodoGroupId, Todo[]> = {
 		today: open.filter((t) => t.due === today),
 		next7: open.filter((t) => t.due && t.due > today && t.due <= week),
@@ -47,7 +69,7 @@ export function groupTodos(todos: Todo[], today: string): TodoGroup[] {
 		// "no date": newest on top (reverse insertion order); the other groups by date/time.
 		if (id === "nodate") list.sort((a, b) => b.lineNo - a.lineNo);
 		else list.sort(sortDated);
-		groups.push({ id, todos: list, overdue: id === "overdue" });
+		groups.push({ id, todos: list.flatMap((t) => withSubtasks(todos, t)), overdue: id === "overdue" });
 	}
 	return groups;
 }

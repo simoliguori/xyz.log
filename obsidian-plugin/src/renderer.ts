@@ -1148,14 +1148,31 @@ export class TrackerRenderer {
 
 		// Tasks exported from a note get their own section, above everything else.
 		const dated = open.filter((td) => !td.source);
+		// Only top-level tasks are bucketed/sorted; a task's open subtasks ride
+		// along right under it (indented), instead of scattering into their own
+		// date groups.
+		const tops = dated.filter((td) => td.depth === 0);
+		const subtasksOf = (p: Todo): Todo[] => {
+			const i = data.todos.indexOf(p);
+			if (i < 0) return [];
+			const out: Todo[] = [];
+			for (let j = i + 1; j < data.todos.length && data.todos[j].depth > p.depth; j++) {
+				if (!data.todos[j].done) out.push(data.todos[j]);
+			}
+			return out;
+		};
+		const renderWithSubs = (parentEl: HTMLElement, todo: Todo) => {
+			this.renderTodoRow(parentEl, todo, today);
+			for (const sub of subtasksOf(todo)) this.renderTodoRow(parentEl, sub, today);
+		};
 		// Events with a future date (and today's) sit above overdue/missed ones;
 		// undated tasks go last (newest first).
 		const groups: [string, Todo[], string, (a: Todo, b: Todo) => number][] = [
-			[t("today"), dated.filter((td) => td.due === today), "", byPrioThenDue],
-			[t("next7"), dated.filter((td) => td.due && td.due > today && td.due <= week), "", byPrioThenDue],
-			[t("later"), dated.filter((td) => td.due && td.due > week), "", byPrioThenDue],
-			[t("overdue"), dated.filter((td) => td.due && td.due < today), "th-group-overdue", byPrioThenDue],
-			[t("noDate"), dated.filter((td) => !td.due), "", byNewest],
+			[t("today"), tops.filter((td) => td.due === today), "", byPrioThenDue],
+			[t("next7"), tops.filter((td) => td.due && td.due > today && td.due <= week), "", byPrioThenDue],
+			[t("later"), tops.filter((td) => td.due && td.due > week), "", byPrioThenDue],
+			[t("overdue"), tops.filter((td) => td.due && td.due < today), "th-group-overdue", byPrioThenDue],
+			[t("noDate"), tops.filter((td) => !td.due), "", byNewest],
 		];
 
 		if (open.length === 0) {
@@ -1166,7 +1183,7 @@ export class TrackerRenderer {
 		// else when the setting is enabled (and skip the normal overdue group below).
 		const pinOverdue = this.plugin.settings.overdueTop;
 		if (pinOverdue) {
-			const overdueTodos = dated
+			const overdueTodos = tops
 				.filter((td) => td.due && td.due < today)
 				.sort(byPrioThenDue);
 			if (overdueTodos.length) {
@@ -1180,7 +1197,7 @@ export class TrackerRenderer {
 				h.createSpan({ text: t("overdue") });
 				h.createSpan({ cls: "th-group-count", text: String(overdueTodos.length) });
 				setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
-				for (const todo of overdueTodos) this.renderTodoRow(group, todo, today);
+				for (const todo of overdueTodos) renderWithSubs(group, todo);
 			}
 		}
 
@@ -1220,7 +1237,7 @@ export class TrackerRenderer {
 			h.createSpan({ cls: "th-group-count", text: String(todos.length) });
 			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
 			for (const todo of todos.sort(sortFn)) {
-				this.renderTodoRow(group, todo, today);
+				renderWithSubs(group, todo);
 			}
 		}
 
@@ -1344,6 +1361,12 @@ export class TrackerRenderer {
 
 	private renderTodoRow(parent: HTMLElement, todo: Todo, today: string): void {
 		const wrap = parent.createDiv({ cls: `th-todo ${todo.done ? "is-done" : ""}` });
+		if (todo.depth > 0) {
+			// subtasks sit indented under their parent, with a thin connector rail
+			wrap.style.marginLeft = `${Math.min(todo.depth, 6) * 16}px`;
+			wrap.style.borderLeft = "1px solid var(--background-modifier-border)";
+			wrap.style.paddingLeft = "8px";
+		}
 		// animated appearance of the just-created task (inverse of the collapse)
 		if (this.pendingNew && todo.raw === this.pendingNew) {
 			wrap.addClass("th-appear");

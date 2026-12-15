@@ -22,6 +22,8 @@ export interface Tile {
 	w: number;
 	/** height in rows (1..6) */
 	h: number;
+	/** horizontal flex weight in the Overview row (drag-to-resize); defaults to w */
+	fw?: number;
 	/** for type "habit": the id of the habit shown */
 	habitId?: string;
 }
@@ -44,7 +46,7 @@ export interface AppConfig {
 	syncAccent: boolean;
 	/** id of the sound played when a reminder fires ("none" = silent) */
 	notifSound: string;
-	/** how the To-do list is ordered */
+	/** how the Tasks list is ordered */
 	todoSort: TodoSort;
 	/** manual drag-to-reorder on top of the sort (persisted in Todo.md) */
 	todoDraggable: boolean;
@@ -65,14 +67,18 @@ export interface AppConfig {
 }
 
 export interface BadStripConfig {
-	/** whether the strip window is shown (when there are bad habits to show) */
+	/** whether the bad-habits dock (anchored under the Overview) is shown */
 	show: boolean;
-	/** strip window height in logical px */
+	/** dock height in logical px */
 	height: number;
+	/** dock width as a fraction (0..1) of the Overview row it docks into */
+	width: number;
+	/** which side of the Overview the dock is anchored to; drag its grip to switch */
+	side: "left" | "right";
 }
 
 export function defaultBadStrip(): BadStripConfig {
-	return { show: true, height: 96 };
+	return { show: true, height: 200, width: 0.5, side: "right" };
 }
 
 /** Columns of the widget grid. */
@@ -113,7 +119,7 @@ export function defaultTabs(): TabLayout[] {
 	return [
 		{
 			id: uid(),
-			name: "Today",
+			name: "Overview",
 			tiles: [
 				{ id: uid(), type: "todos", w: 2, h: 6 },
 				{ id: uid(), type: "habits", w: 2, h: 6 },

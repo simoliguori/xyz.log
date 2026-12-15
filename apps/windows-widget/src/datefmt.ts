@@ -5,6 +5,9 @@
 
 import { el } from "./dom";
 import { NF } from "./nf";
+import { openDatePopup, openTimePopup } from "./pickers";
+
+type Lang = "it" | "en";
 
 export type DateFormat = "dmy" | "mdy" | "iso";
 
@@ -59,8 +62,8 @@ export interface DateField {
 }
 
 /** A compact date field: a format-aware text input plus a calendar button that
-   opens the native picker. `extraClass` lets callers tag it (add row vs modal). */
-export function dateField(iso: string | null, fmt: DateFormat, extraClass = ""): DateField {
+   opens the custom calendar popup. `extraClass` lets callers tag it. */
+export function dateField(iso: string | null, fmt: DateFormat, lang: Lang = "en", extraClass = ""): DateField {
 	const root = el("div", { cls: `xl-datefield ${extraClass}`.trim() });
 	const text = el("input", {
 		cls: "xl-df-text",
@@ -72,11 +75,6 @@ export function dateField(iso: string | null, fmt: DateFormat, extraClass = ""):
 			title: datePlaceholder(fmt),
 		},
 	}) as HTMLInputElement;
-	// hidden-but-rendered native input, used only to pop the calendar
-	const native = el("input", {
-		cls: "xl-df-native",
-		attr: { type: "date", tabindex: "-1", "aria-hidden": "true", value: iso ?? "" },
-	}) as HTMLInputElement;
 	const cal = el("button", { cls: "xl-df-cal", text: NF.calendar, attr: { type: "button", tabindex: "-1" } });
 
 	const markBad = () => {
@@ -85,26 +83,18 @@ export function dateField(iso: string | null, fmt: DateFormat, extraClass = ""):
 	};
 	text.oninput = markBad;
 	cal.onclick = () => {
-		const cur = parseDate(text.value, fmt);
-		if (cur) native.value = cur;
-		try {
-			(native as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-		} catch {
-			/* no-op: browser without showPicker */
-		}
-	};
-	native.onchange = () => {
-		text.value = native.value ? formatIso(native.value, fmt) : "";
-		markBad();
+		openDatePopup(cal.getBoundingClientRect(), parseDate(text.value, fmt), lang, (picked) => {
+			text.value = picked ? formatIso(picked, fmt) : "";
+			markBad();
+		});
 	};
 
-	root.append(text, native, cal);
+	root.append(text, cal);
 	return {
 		root,
 		getIso: () => parseDate(text.value, fmt),
 		clear: () => {
 			text.value = "";
-			native.value = "";
 			text.classList.remove("is-bad");
 		},
 	};
@@ -112,35 +102,29 @@ export function dateField(iso: string | null, fmt: DateFormat, extraClass = ""):
 
 const CLOCK_GLYPH = ""; // clock-o
 
-/** A compact icon BUTTON (no visible text) that opens the native date picker; it
-   tints when a date is set and shows the value as a tooltip. */
-export function dateButton(iso: string | null, fmt: DateFormat): DateField {
+/** A compact icon BUTTON (no visible text) that opens the custom calendar popup;
+   it tints when a date is set and shows the value as a tooltip. */
+export function dateButton(iso: string | null, fmt: DateFormat, lang: Lang = "en"): DateField {
 	const root = el("div", { cls: "xl-pickbtn-wrap" });
-	const native = el("input", {
-		cls: "xl-df-native",
-		attr: { type: "date", tabindex: "-1", "aria-hidden": "true", value: iso ?? "" },
-	}) as HTMLInputElement;
+	let value = iso ?? "";
 	const btn = el("button", { cls: "xl-pickbtn", text: NF.calendar, attr: { type: "button" } });
 	const paint = () => {
-		const set = !!native.value;
-		btn.classList.toggle("is-set", set);
-		btn.title = set ? formatIso(native.value, fmt) : datePlaceholder(fmt);
+		btn.classList.toggle("is-set", !!value);
+		btn.title = value ? formatIso(value, fmt) : datePlaceholder(fmt);
 	};
 	btn.onclick = () => {
-		try {
-			(native as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-		} catch {
-			/* no showPicker: ignore */
-		}
+		openDatePopup(btn.getBoundingClientRect(), value || null, lang, (picked) => {
+			value = picked ?? "";
+			paint();
+		});
 	};
-	native.onchange = paint;
 	paint();
-	root.append(native, btn);
+	root.append(btn);
 	return {
 		root,
-		getIso: () => native.value || null,
+		getIso: () => value || null,
 		clear: () => {
-			native.value = "";
+			value = "";
 			paint();
 		},
 	};
@@ -152,34 +136,28 @@ export interface TimeField {
 	clear(): void;
 }
 
-/** A compact icon BUTTON (no visible text) that opens the native time picker. */
-export function timeButton(value = ""): TimeField {
+/** A compact icon BUTTON (no visible text) that opens the custom time popup. */
+export function timeButton(value = "", lang: Lang = "en"): TimeField {
 	const root = el("div", { cls: "xl-pickbtn-wrap" });
-	const native = el("input", {
-		cls: "xl-df-native",
-		attr: { type: "time", tabindex: "-1", "aria-hidden": "true", value },
-	}) as HTMLInputElement;
+	let val = value;
 	const btn = el("button", { cls: "xl-pickbtn", text: CLOCK_GLYPH, attr: { type: "button" } });
 	const paint = () => {
-		const set = !!native.value;
-		btn.classList.toggle("is-set", set);
-		btn.title = set ? native.value : "--:--";
+		btn.classList.toggle("is-set", !!val);
+		btn.title = val || "--:--";
 	};
 	btn.onclick = () => {
-		try {
-			(native as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
-		} catch {
-			/* no showPicker: ignore */
-		}
+		openTimePopup(btn.getBoundingClientRect(), val, lang, (picked) => {
+			val = picked ?? "";
+			paint();
+		});
 	};
-	native.onchange = paint;
 	paint();
-	root.append(native, btn);
+	root.append(btn);
 	return {
 		root,
-		getValue: () => native.value,
+		getValue: () => val,
 		clear: () => {
-			native.value = "";
+			val = "";
 			paint();
 		},
 	};

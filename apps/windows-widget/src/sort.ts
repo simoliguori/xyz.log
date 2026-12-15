@@ -1,4 +1,4 @@
-// Task ordering for the To-do tile. "date" keeps the default date grouping; the
+// Task ordering for the Tasks tile. "date" keeps the default date grouping; the
 // others render a flat, sorted list. A separate "draggable" toggle lets the user
 // override the order by hand (persisted by reordering Todo.md).
 

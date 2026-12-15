@@ -27,10 +27,21 @@ export interface Backend {
 	locateDataFolder(vault: string): Promise<string | null>;
 	/** create `<parent>/xyz.log` with the tracker files; returns the path */
 	createDataFolder(parent: string): Promise<string>;
+	/** create the data folder inside the vault's Obsidian attachment folder
+	    (`<vault>/<attachmentFolderPath>/xyz.log`); returns the path */
+	createDataFolderInVault(vault: string): Promise<string>;
 	/** notify the backend when one of the files changes (external edit / sync) */
 	onFilesChanged(cb: () => void): void;
 	/** fires when a reminder notification is shown, so the UI can play a sound */
 	onReminderFired(cb: () => void): void;
+	/** cross-window: the strip asks the main window to open the bad-habits manager */
+	onOpenBadManager(cb: () => void): void;
+	/** cross-window: quick-add a bad habit (payload = its name) from the strip */
+	onQuickAddBad(cb: (name: string) => void): void;
+	/** emitted by the strip to open the manager popup on the main window */
+	requestBadManager(): Promise<void>;
+	/** emitted by the strip to quick-add a bad habit by name */
+	requestAddBad(name: string): Promise<void>;
 	/** hand the backend the list of reminders to schedule as notifications */
 	syncReminders(reminders: Reminder[]): Promise<void>;
 	/** show a notification right away (used by the "Test notification" button) */
@@ -42,6 +53,10 @@ export interface Backend {
 	setAutostart(on: boolean): Promise<void>;
 	/** open a vault note (path without `.md`, relative to the vault) in Obsidian */
 	openNote(source: string): Promise<void>;
+	/** open an http(s) URL in the user's default browser (import help links) */
+	openUrl(url: string): Promise<void>;
+	/** size the window to the onboarding layout (on, measured w×h) or the normal widget (off) */
+	setOnboarding(on: boolean, width?: number, height?: number): Promise<void>;
 	/** Obsidian's current accent color (from appearance.json), or null */
 	obsidianAccent(): Promise<string | null>;
 	/** Windows' current accent color as #rrggbb, or null */
@@ -49,6 +64,8 @@ export interface Backend {
 	minimizeWindow(): Promise<void>;
 	closeWindow(): Promise<void>;
 	readonly isReal: boolean;
+	/** which host the UI is running in — gates desktop-only chrome/behaviour */
+	readonly platform: "tauri" | "android" | "mock";
 }
 
 const DEFAULT_CONFIG = (): AppConfig => ({
@@ -82,6 +99,7 @@ function isTauri(): boolean {
 
 class TauriBackend implements Backend {
 	readonly isReal = true;
+	readonly platform = "tauri" as const;
 	private invoke!: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 	private ready: Promise<void>;
 
@@ -92,6 +110,8 @@ class TauriBackend implements Backend {
 			this.invoke = core.invoke;
 			// the backend emits "vault-changed" when a file changes on disk
 			this.changeEvent = event.listen;
+			this.emitEvent = event.emit;
+			this.listenPayload = (name, cb) => event.listen(name, (e) => cb(e.payload as never));
 		})();
 	}
 
@@ -99,6 +119,8 @@ class TauriBackend implements Backend {
 		name: string,
 		cb: () => void
 	) => Promise<() => void>;
+	private emitEvent!: (name: string, payload?: unknown) => Promise<void>;
+	private listenPayload!: <T>(name: string, cb: (p: T) => void) => Promise<() => void>;
 
 	async readFiles(): Promise<VaultFiles> {
 		await this.ready;
@@ -142,11 +164,29 @@ class TauriBackend implements Backend {
 		await this.ready;
 		return this.invoke<string>("create_data_folder", { parent });
 	}
+	async createDataFolderInVault(vault: string): Promise<string> {
+		await this.ready;
+		return this.invoke<string>("create_data_folder_in_vault", { vault });
+	}
 	onFilesChanged(cb: () => void): void {
 		void this.ready.then(() => this.changeEvent("vault-changed", cb));
 	}
 	onReminderFired(cb: () => void): void {
 		void this.ready.then(() => this.changeEvent("reminder-fired", cb));
+	}
+	onOpenBadManager(cb: () => void): void {
+		void this.ready.then(() => this.changeEvent("bad-manage", cb));
+	}
+	onQuickAddBad(cb: (name: string) => void): void {
+		void this.ready.then(() => this.listenPayload<string>("bad-add", cb));
+	}
+	async requestBadManager(): Promise<void> {
+		await this.ready;
+		await this.emitEvent("bad-manage");
+	}
+	async requestAddBad(name: string): Promise<void> {
+		await this.ready;
+		await this.emitEvent("bad-add", name);
 	}
 	async syncReminders(reminders: Reminder[]): Promise<void> {
 		await this.ready;
@@ -183,6 +223,14 @@ class TauriBackend implements Backend {
 	async openNote(source: string): Promise<void> {
 		await this.ready;
 		await this.invoke("open_note", { note: source });
+	}
+	async openUrl(url: string): Promise<void> {
+		await this.ready;
+		await this.invoke("open_url", { url });
+	}
+	async setOnboarding(on: boolean, width = 0, height = 0): Promise<void> {
+		await this.ready;
+		await this.invoke("set_onboard_window", { on, width, height });
 	}
 	async minimizeWindow(): Promise<void> {
 		await this.ready;
@@ -304,6 +352,7 @@ const LS_CONFIG = "xl.config";
 
 class MockBackend implements Backend {
 	readonly isReal = false;
+	readonly platform = "mock" as const;
 	private files: VaultFiles;
 	private listeners: (() => void)[] = [];
 
@@ -348,12 +397,23 @@ class MockBackend implements Backend {
 	async createDataFolder(parent: string): Promise<string> {
 		return `${parent}/xyz.log`;
 	}
+	async createDataFolderInVault(vault: string): Promise<string> {
+		return `${vault}/allegati/xyz.log`;
+	}
 	onFilesChanged(cb: () => void): void {
 		this.listeners.push(cb);
 	}
 	onReminderFired(_cb: () => void): void {
 		/* no native scheduler in the browser preview */
 	}
+	onOpenBadManager(_cb: () => void): void {
+		/* no second window in the browser preview */
+	}
+	onQuickAddBad(_cb: (name: string) => void): void {
+		/* no second window in the browser preview */
+	}
+	async requestBadManager(): Promise<void> {}
+	async requestAddBad(_name: string): Promise<void> {}
 	async syncReminders(_reminders: Reminder[]): Promise<void> {
 		/* in the preview there's no native scheduler */
 	}
@@ -378,6 +438,10 @@ class MockBackend implements Backend {
 		// no vault in the preview: hand the link to the browser
 		window.open(`obsidian://open?file=${encodeURIComponent(source)}`);
 	}
+	async openUrl(url: string): Promise<void> {
+		window.open(url, "_blank", "noopener,noreferrer");
+	}
+	async setOnboarding(_on: boolean, _width = 0, _height = 0): Promise<void> {}
 	async minimizeWindow(): Promise<void> {}
 	async closeWindow(): Promise<void> {}
 }
@@ -428,7 +492,155 @@ function save<T>(key: string, value: T): void {
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* Android backend: the app runs inside a native WebView. A tiny        */
+/* @JavascriptInterface (window.XyzAndroid) does the vault/notification  */
+/* work; each call is async over a request-id promise bridge, and the    */
+/* native side pushes events (vault changed, reminder fired) back in.    */
+/* ------------------------------------------------------------------ */
+
+interface AndroidBridge {
+	/** args is a JSON-encoded array; the native side settles the call by
+	    invoking window.__xyzResolve(reqId, value) / __xyzReject(reqId, msg) */
+	call(reqId: string, method: string, argsJson: string): void;
+}
+
+declare global {
+	interface Window {
+		XyzAndroid?: AndroidBridge;
+		__xyzResolve?: (reqId: string, value: unknown) => void;
+		__xyzReject?: (reqId: string, message: string) => void;
+		__xyzEmit?: (event: string, payload?: string) => void;
+	}
+}
+
+function hasAndroidBridge(): boolean {
+	return typeof window !== "undefined" && !!window.XyzAndroid;
+}
+
+class AndroidBackend implements Backend {
+	readonly isReal = true;
+	readonly platform = "android" as const;
+	private seq = 0;
+	private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
+	private events = new Map<string, Array<(p: string) => void>>();
+
+	constructor() {
+		window.__xyzResolve = (reqId, value) => {
+			const p = this.pending.get(reqId);
+			if (!p) return;
+			this.pending.delete(reqId);
+			p.resolve(value);
+		};
+		window.__xyzReject = (reqId, message) => {
+			const p = this.pending.get(reqId);
+			if (!p) return;
+			this.pending.delete(reqId);
+			p.reject(new Error(message));
+		};
+		window.__xyzEmit = (event, payload) => {
+			for (const cb of this.events.get(event) ?? []) cb(payload ?? "");
+		};
+	}
+
+	private call<T>(method: string, ...args: unknown[]): Promise<T> {
+		const reqId = `r${++this.seq}`;
+		return new Promise<T>((resolve, reject) => {
+			this.pending.set(reqId, { resolve: resolve as (v: unknown) => void, reject });
+			try {
+				window.XyzAndroid!.call(reqId, method, JSON.stringify(args));
+			} catch (e) {
+				this.pending.delete(reqId);
+				reject(e);
+			}
+		});
+	}
+
+	private on(event: string, cb: (p: string) => void): void {
+		const list = this.events.get(event) ?? [];
+		list.push(cb);
+		this.events.set(event, list);
+	}
+
+	async readFiles(): Promise<VaultFiles> {
+		return this.call<VaultFiles>("readFiles");
+	}
+	async writeFile(which: FileKey, content: string): Promise<void> {
+		await this.call("writeFile", which, content);
+	}
+	async attachMedia(name: string, bytes: number[]): Promise<string> {
+		return this.call<string>("attachMedia", name, bytesToB64(bytes));
+	}
+	async mediaSrc(rel: string): Promise<string> {
+		return this.call<string>("mediaSrc", rel);
+	}
+	async getConfig(): Promise<AppConfig> {
+		const cfg = (await this.call<Partial<AppConfig>>("getConfig")) ?? {};
+		return {
+			...DEFAULT_CONFIG(),
+			...cfg,
+			tabs: cfg.tabs?.length ? cfg.tabs : defaultTabs(),
+			badStrip: { ...defaultBadStrip(), ...cfg.badStrip },
+		};
+	}
+	async setConfig(cfg: AppConfig): Promise<void> {
+		await this.call("setConfig", cfg);
+	}
+	async pickFolder(): Promise<string | null> {
+		return this.call<string | null>("pickFolder");
+	}
+	async locateDataFolder(vault: string): Promise<string | null> {
+		return this.call<string | null>("locateDataFolder", vault);
+	}
+	async createDataFolder(parent: string): Promise<string> {
+		return this.call<string>("createDataFolder", parent);
+	}
+	async createDataFolderInVault(vault: string): Promise<string> {
+		return this.call<string>("createDataFolderInVault", vault);
+	}
+	onFilesChanged(cb: () => void): void {
+		this.on("files-changed", cb);
+	}
+	onReminderFired(cb: () => void): void {
+		this.on("reminder-fired", cb);
+	}
+	onOpenBadManager(_cb: () => void): void {
+		/* single-window on Android */
+	}
+	onQuickAddBad(_cb: (name: string) => void): void {
+		/* single-window on Android */
+	}
+	async requestBadManager(): Promise<void> {}
+	async requestAddBad(_name: string): Promise<void> {}
+	async syncReminders(reminders: Reminder[]): Promise<void> {
+		await this.call("syncReminders", reminders);
+	}
+	async notify(title: string, body: string): Promise<void> {
+		await this.call("notify", title, body);
+	}
+	async setOpacity(_pct: number): Promise<void> {}
+	async setPinned(_on: boolean): Promise<void> {}
+	async setBadStrip(_on: boolean): Promise<void> {}
+	async setAutostart(_on: boolean): Promise<void> {}
+	async obsidianAccent(): Promise<string | null> {
+		return this.call<string | null>("obsidianAccent");
+	}
+	async windowsAccent(): Promise<string | null> {
+		return null;
+	}
+	async openNote(source: string): Promise<void> {
+		await this.call("openNote", source);
+	}
+	async openUrl(url: string): Promise<void> {
+		await this.call("openUrl", url);
+	}
+	async setOnboarding(_on: boolean, _width = 0, _height = 0): Promise<void> {}
+	async minimizeWindow(): Promise<void> {}
+	async closeWindow(): Promise<void> {}
+}
+
 export function createBackend(): Backend {
+	if (hasAndroidBridge()) return new AndroidBackend();
 	return isTauri() ? new TauriBackend() : new MockBackend();
 }
 

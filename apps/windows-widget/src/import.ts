@@ -19,6 +19,10 @@ export interface ImportedTask {
 	priority: Priority;
 	done: boolean;
 	doneDate: string | null;
+	/** stable id from the source export, so subtasks can point at their parent */
+	id?: string;
+	/** id of the parent task (TickTick `parentId` / Todoist indent); nests the task */
+	parentId?: string;
 }
 
 /** Minimal RFC-4180 CSV reader: handles quoted fields, escaped quotes and newlines. */
@@ -104,6 +108,10 @@ export function parseTickTick(csv: string): ImportedTask[] {
 	const iStatus = col("Status");
 	const iDone = col("Completed Time");
 	const iAllDay = col("Is All Day");
+	// TickTick exports a per-task `taskId` and, for subtasks, the `parentId` of the
+	// task they hang under — so we can nest them instead of flattening everything.
+	const iTaskId = col("taskId");
+	const iParent = col("parentId");
 
 	const tasks: ImportedTask[] = [];
 	for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -128,6 +136,8 @@ export function parseTickTick(csv: string): ImportedTask[] {
 			priority: mapTickTickPriority(r[iPrio] ?? ""),
 			done,
 			doneDate: done ? doneRaw ?? todayISO() : null,
+			id: iTaskId >= 0 ? (r[iTaskId] ?? "").trim() || undefined : undefined,
+			parentId: iParent >= 0 ? (r[iParent] ?? "").trim() || undefined : undefined,
 		});
 	}
 	return tasks;
@@ -166,15 +176,21 @@ export function parseTodoist(csv: string): ImportedTask[] {
 	const iDesc = col("DESCRIPTION");
 	const iPrio = col("PRIORITY");
 	const iDate = col("DATE");
+	const iIndent = col("INDENT");
 
 	const tasks: ImportedTask[] = [];
 	let section: string | null = null;
+	// Todoist marks subtasks with a deeper `INDENT` (1 = top level). Track the last
+	// task seen at each shallower level so a child can point at its parent.
+	const stack: { indent: number; id: string }[] = [];
+	let seq = 0;
 	for (let i = headerIdx + 1; i < rows.length; i++) {
 		const r = rows[i];
 		const type = (r[iType] ?? "").trim().toLowerCase();
 		const content = (r[iContent] ?? "").trim();
 		if (type === "section") {
 			section = content || null;
+			stack.length = 0;
 			continue;
 		}
 		if (type !== "task") continue;
@@ -183,6 +199,11 @@ export function parseTodoist(csv: string): ImportedTask[] {
 		// Todoist markdown links `[text](url)` and raw @labels; keep text, lift #tags.
 		const tags = (content.match(/(?:^|\s)#([\w/-]+)/g) || []).map((t) => t.trim().replace(/^#/, ""));
 		const title = content.replace(/(?:^|\s)#[\w/-]+/g, "").replace(/\s{2,}/g, " ").trim() || content;
+		const indent = iIndent >= 0 ? parseInt((r[iIndent] ?? "1").trim(), 10) || 1 : 1;
+		const id = `td${seq++}`;
+		while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+		const parentId = stack.length ? stack[stack.length - 1].id : undefined;
+		stack.push({ indent, id });
 		tasks.push({
 			list: "Todoist",
 			section,
@@ -194,6 +215,8 @@ export function parseTodoist(csv: string): ImportedTask[] {
 			priority: mapTodoistPriority(r[iPrio] ?? ""),
 			done: false,
 			doneDate: null,
+			id,
+			parentId,
 		});
 	}
 	return tasks;
@@ -201,11 +224,51 @@ export function parseTodoist(csv: string): ImportedTask[] {
 
 /* ---------------------------- serialize ----------------------------- */
 
-/** Serialize parsed tasks into `Todo.md` markdown, grouped by list then section. */
+/** Serialize parsed tasks into `Todo.md` markdown, grouped by list then section.
+   Subtasks nest under their parent as tab-indented checkboxes (Obsidian renders
+   the hierarchy; our own parser lists them right below the parent). */
 export function tasksToMarkdown(tasks: ImportedTask[]): string {
-	// group by list, then by section (null section first)
-	const byList = new Map<string, ImportedTask[]>();
+	// index by id so children can find their parent; split roots from children
+	const byId = new Map<string, ImportedTask>();
+	for (const t of tasks) if (t.id) byId.set(t.id, t);
+	const childrenOf = new Map<string, ImportedTask[]>();
+	const roots: ImportedTask[] = [];
 	for (const t of tasks) {
+		const parent = t.parentId && byId.has(t.parentId) ? t.parentId : null;
+		if (parent) {
+			if (!childrenOf.has(parent)) childrenOf.set(parent, []);
+			childrenOf.get(parent)!.push(t);
+		} else {
+			roots.push(t);
+		}
+	}
+
+	// one task, its description and (recursively) its subtasks, tab-indented by depth
+	const emit = (t: ImportedTask, depth: number): string[] => {
+		const pad = "\t".repeat(depth);
+		const box = t.done ? "x" : " ";
+		const tags = t.tags.map((tg) => (tg.startsWith("#") ? tg : `#${tg}`)).join(" ");
+		let line = `${pad}- [${box}] ${t.title}`;
+		if (tags) line += ` ${tags}`;
+		if (t.priority !== Priority.None) line += ` ${PRIORITY_EMOJI[t.priority]}`;
+		if (t.due) line += ` 📅 ${t.due}`;
+		if (t.time) line += ` ⏰ ${t.time}`;
+		if (t.done && t.doneDate) line += ` ✅ ${t.doneDate}`;
+		const out = [line];
+		if (t.content) {
+			for (const descLine of t.content.split(/\n/)) {
+				if (descLine.trim()) out.push(`${pad}\t${descLine.trim()}`);
+			}
+		}
+		for (const child of childrenOf.get(t.id ?? "") ?? []) {
+			out.push(...emit(child, depth + 1));
+		}
+		return out;
+	};
+
+	// group roots by list, then by section (null section first)
+	const byList = new Map<string, ImportedTask[]>();
+	for (const t of roots) {
 		if (!byList.has(t.list)) byList.set(t.list, []);
 		byList.get(t.list)!.push(t);
 	}
@@ -220,22 +283,7 @@ export function tasksToMarkdown(tasks: ImportedTask[]): string {
 		}
 		for (const [section, secItems] of bySection) {
 			if (section) out.push(`### ${section}`, "");
-			for (const t of secItems) {
-				const box = t.done ? "x" : " ";
-				const tags = t.tags.map((tg) => (tg.startsWith("#") ? tg : `#${tg}`)).join(" ");
-				let line = `- [${box}] ${t.title}`;
-				if (tags) line += ` ${tags}`;
-				if (t.priority !== Priority.None) line += ` ${PRIORITY_EMOJI[t.priority]}`;
-				if (t.due) line += ` 📅 ${t.due}`;
-				if (t.time) line += ` ⏰ ${t.time}`;
-				if (t.done && t.doneDate) line += ` ✅ ${t.doneDate}`;
-				out.push(line);
-				if (t.content) {
-					for (const descLine of t.content.split(/\n/)) {
-						if (descLine.trim()) out.push(`\t${descLine.trim()}`);
-					}
-				}
-			}
+			for (const t of secItems) out.push(...emit(t, 0));
 			out.push("");
 		}
 	}
@@ -248,6 +296,6 @@ export function parseImport(service: ImportService, csv: string): ImportedTask[]
 
 /** Where to export from, shown as a link in the import screen. */
 export const IMPORT_INFO: Record<ImportService, { label: string; url: string }> = {
-	ticktick: { label: "TickTick", url: "https://ticktick.com/webapp/#settings/backup" },
+	ticktick: { label: "TickTick", url: "https://ticktick.com/webapp/#p/inbox/tasks?modalType=settings" },
 	todoist: { label: "Todoist", url: "https://todoist.com/app" },
 };

@@ -36,6 +36,9 @@ class Strip {
 	private lastEvent = new Map<string, string>();
 	/** per-habit timer <span>, refreshed once a second without a re-render */
 	private timers = new Map<string, HTMLElement>();
+	/** the global "clean for" counter <span> + the timestamp it counts from */
+	private cleanEl: HTMLElement | null = null;
+	private cleanSince: string | null = null;
 
 	constructor(root: HTMLElement) {
 		this.root = root;
@@ -88,11 +91,24 @@ class Strip {
 	private render(): void {
 		clear(this.root);
 		this.timers.clear();
+		this.cleanEl = null;
+		// hover bar (quick-add + manage) — revealed on hover, works even when empty
+		this.root.appendChild(this.hoverBar());
 		if (!this.bad.length) {
-			this.root.appendChild(el("div", { cls: "xl-bhstrip-empty", text: "No bad habits" }));
+			this.root.appendChild(
+				el("div", { cls: "xl-bhstrip-empty", text: this.config.lang === "it" ? "Nessun vizio — passa il mouse per aggiungerne" : "No bad habits — hover to add one" })
+			);
 			return;
 		}
 		const today = this.today();
+		// global "clean for" — time since the most recent event across all bad habits
+		this.cleanSince = this.computeCleanSince();
+		this.root.appendChild(
+			el("div", { cls: "xl-bhstrip-clean" }, [
+				el("span", { cls: "xl-bhstrip-clean-label", text: this.config.lang === "it" ? "PULITO DA" : "CLEAN FOR" }),
+				(this.cleanEl = el("span", { cls: "xl-bhstrip-clean-timer", text: sinceLabel(this.cleanSince) })),
+			])
+		);
 		const row = el("div", { cls: "xl-bhstrip-row" });
 		for (const h of this.bad) {
 			const count = countToday(this.log, h.id, today);
@@ -130,6 +146,43 @@ class Strip {
 		for (const [id, span] of this.timers) {
 			span.textContent = sinceLabel(lastEventTs(this.lastEvent, id));
 		}
+		if (this.cleanEl) this.cleanEl.textContent = sinceLabel(this.cleanSince);
+	}
+
+	/** The most recent event timestamp across all bad habits (null = never). */
+	private computeCleanSince(): string | null {
+		let best: string | null = null;
+		for (const h of this.bad) {
+			const ts = this.lastEvent.get(h.id);
+			if (ts && (!best || ts > best)) best = ts;
+		}
+		return best;
+	}
+
+	/** A slim bar that slides in when the mouse is over the strip: type a name to
+	   add a bad habit on the spot, or open the full manager popup with the gear. */
+	private hoverBar(): HTMLElement {
+		const it = this.config.lang === "it";
+		const bar = el("div", { cls: "xl-bhstrip-hover" });
+		const input = el("input", {
+			cls: "xl-bhstrip-hinput",
+			attr: { type: "text", placeholder: it ? "Nuovo vizio…" : "New bad habit…" },
+		}) as HTMLInputElement;
+		const doAdd = () => {
+			const v = input.value.trim();
+			if (!v) return;
+			void this.backend.requestAddBad(v);
+			input.value = "";
+		};
+		const add = el("button", { cls: "xl-bhstrip-hbtn", text: "+", attr: { title: it ? "Aggiungi" : "Add" } });
+		add.addEventListener("click", doAdd);
+		input.addEventListener("keydown", (e) => {
+			if ((e as KeyboardEvent).key === "Enter") doAdd();
+		});
+		const gear = el("button", { cls: "xl-bhstrip-hbtn", text: "⚙", attr: { title: it ? "Gestisci / modifica" : "Manage / edit" } });
+		gear.addEventListener("click", () => void this.backend.requestBadManager());
+		bar.append(input, add, gear);
+		return bar;
 	}
 }
 

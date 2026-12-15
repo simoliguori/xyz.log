@@ -106,6 +106,11 @@ function expandIn(node: HTMLElement): void {
 	}, 260);
 }
 
+/** The habit whose details were just opened by a click, so its expanding panel
+    animates in (GitHub-style slide-down) on the very next render. Cleared once
+    consumed, so a plain re-render of an already-open habit doesn't re-animate. */
+let justExpandedHabit: string | null = null;
+
 /** Azioni di scrittura: implementate in main.ts su file + core, poi backend. */
 export interface Store {
 	toggleHabit(id: string, date: string): void;
@@ -130,6 +135,8 @@ export interface Store {
 	addBadHabit(name: string, icon?: string): void;
 	deleteBadHabit(id: string): void;
 	setBadHabitFields(id: string, fields: Record<string, string | number>): void;
+	/** log one bad-habit event (+1, timestamped) or remove the most recent (−1) */
+	bumpBad(id: string, delta: 1 | -1): void;
 	/** show/hide the docked bad-habits strip window */
 	toggleBadStrip(): void;
 	/** rename a category (keyed by its shared icon) */
@@ -519,7 +526,7 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 			e.stopPropagation();
 			const run = () => ctx.store.toggleHabit(habit.id, ctx.habitToday);
 			if (!v.doneToday) {
-				// mirror the to-do: fill the box + cross the name out left→right, no enlarge
+				// mirror the task: fill the box + cross the name out left→right, no enlarge
 				playComplete();
 				check.textContent = "✓";
 				check.classList.add("is-done");
@@ -552,41 +559,36 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	}
 	row.appendChild(strip);
 
-	// bell: set the recurring reminder time(s); glows when any reminder is set
-	const bell = el("button", {
-		cls: `xl-nf xl-habit-bell ${habit.reminders.length ? "is-on" : ""}`,
-		text: NF.bell,
-		attr: {
-			title:
-				ctx.lang === "it"
-					? habit.reminders.length
+	// bell: shown ONLY when a reminder is set (then always visible). No reserved hover
+	// space otherwise — the row stays clean. Everything else (delete, settings,
+	// history, ±) now lives in the right-click context menu (habitMenu below). Set or
+	// clear a reminder from there → Settings.
+	if (habit.reminders.length) {
+		const bell = el("button", {
+			cls: "xl-nf xl-habit-bell is-on",
+			text: NF.bell,
+			attr: {
+				title:
+					ctx.lang === "it"
 						? `Promemoria: ${habit.reminders.join(", ")}`
-						: "Imposta l'orario del promemoria"
-					: habit.reminders.length
-						? `Reminders: ${habit.reminders.join(", ")}`
-						: "Set reminder time",
-		},
-	});
-	bell.onclick = (e) => {
-		e.stopPropagation();
-		ctx.expanded.add(habit.id);
-		ctx.settingsOpen.add(`s:${habit.id}`);
-		ctx.rerender();
-	};
-	row.appendChild(bell);
-
-	const del = el("button", { cls: "xl-del", text: "×" });
-	del.onclick = (e) => {
-		e.stopPropagation();
-		if (confirm(ctx.lang === "it" ? `Eliminare "${habit.name}"?` : `Delete "${habit.name}"?`)) {
-			ctx.store.deleteHabit(habit.id);
-		}
-	};
-	row.appendChild(del);
+						: `Reminders: ${habit.reminders.join(", ")}`,
+			},
+		});
+		bell.onclick = (e) => {
+			e.stopPropagation();
+			ctx.expanded.add(habit.id);
+			ctx.settingsOpen.add(`s:${habit.id}`);
+			ctx.rerender();
+		};
+		row.appendChild(bell);
+	}
 
 	row.onclick = () => {
 		if (ctx.expanded.has(habit.id)) ctx.expanded.delete(habit.id);
-		else ctx.expanded.add(habit.id);
+		else {
+			ctx.expanded.add(habit.id);
+			justExpandedHabit = habit.id;
+		}
 		ctx.rerender();
 	};
 	card.appendChild(row);
@@ -597,8 +599,15 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	};
 
 	if (ctx.expanded.has(habit.id)) {
-		card.appendChild(heatmap(v.counts, ctx));
-		card.appendChild(habitSettings(habit, ctx));
+		const panel = el("div", { cls: "xl-habit-expand" });
+		panel.appendChild(heatmap(v.counts, ctx));
+		panel.appendChild(habitSettings(habit, ctx));
+		card.appendChild(panel);
+		// animate the slide-down only when this habit was just opened by a click
+		if (justExpandedHabit === habit.id) {
+			justExpandedHabit = null;
+			requestAnimationFrame(() => expandIn(panel));
+		}
 	}
 	return card;
 }
@@ -810,7 +819,9 @@ export function renderTodos(host: HTMLElement, ctx: RenderCtx): void {
 
 	const done = doneTodos(ctx.data.todos);
 	if (done.length) {
-		const details = el("details", { cls: "xl-done-group" });
+		// groupDetails (not a bare <details>) so the open/closed state survives a
+		// re-render — otherwise un-checking a completed task collapses this section.
+		const details = groupDetails("grp:completed", "xl-done-group", ctx);
 		details.appendChild(el("summary", { text: `${ui("completed", ctx.lang)} (${done.length})` }));
 		for (const todo of done) details.appendChild(todoRow(todo, ctx));
 		list.appendChild(details);
@@ -1015,8 +1026,8 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 	};
 	input.addEventListener("input", paintMirror);
 	input.addEventListener("scroll", () => { mirror.scrollLeft = input.scrollLeft; });
-	const date = dateButton(null, ctx.dateFormat);
-	const time = timeButton();
+	const date = dateButton(null, ctx.dateFormat, ctx.lang);
+	const time = timeButton("", ctx.lang);
 	// custom priority picker: a compact button whose glyph/colour reflect the
 	// chosen priority; clicking opens a colour-coded menu.
 	let curPrio: Priority = Priority.None;
@@ -1219,6 +1230,12 @@ function habitMenu(v: HabitView, ctx: RenderCtx): MenuEntry[] {
 
 function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 	const wrap = el("div", { cls: `xl-todo ${todo.done ? "is-done" : ""}` });
+	if (todo.depth > 0) {
+		// subtasks sit indented under their parent, with a thin connector rail
+		wrap.style.marginLeft = `${Math.min(todo.depth, 6) * 14}px`;
+		wrap.style.borderLeft = "1px solid var(--xl-border, #3a3a41)";
+		wrap.style.paddingLeft = "8px";
+	}
 	// the row just added by the quick-add form grows in once (inverse of collapse)
 	if (justAdded && !todo.done && todo.text === justAdded.text && (todo.due ?? null) === justAdded.due && (todo.time ?? null) === justAdded.time) {
 		justAdded = null;
@@ -1229,6 +1246,7 @@ function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 	check.onclick = (e) => {
 		e.stopPropagation();
 		if (todo.done) {
+			playUncomplete();
 			ctx.store.toggleTodo(todo);
 			return;
 		}

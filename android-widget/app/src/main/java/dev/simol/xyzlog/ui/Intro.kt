@@ -5,34 +5,31 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import dev.simol.xyzlog.widget.Tokens
@@ -60,7 +57,7 @@ private const val WRITE_MS = 1220
 fun IntroOverlay(onDone: () -> Unit) {
     val write = remember { Animatable(0f) }
     val fly = remember { Animatable(0f) }
-    var veil by remember { mutableFloatStateOf(1f) }
+    val veilAnim = remember { Animatable(1f) }
 
     LaunchedEffect(Unit) {
         write.animateTo(1f, tween(WRITE_MS, easing = LinearEasing))
@@ -70,38 +67,47 @@ fun IntroOverlay(onDone: () -> Unit) {
         onDone()
     }
     // the veil dissolves across the whole intro (1.5s), like xl-veil-out
-    val veilAnim = remember { Animatable(1f) }
     LaunchedEffect(Unit) { veilAnim.animateTo(0f, tween(1500)) }
-    veil = veilAnim.value
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        GlassVeil(alpha = veil)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-        // lockup: starts centered, flies up-left and shrinks as `fly` → 1
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        GlassVeil(alpha = veilAnim.value)
         val t = fly.value
-        val dx = (-120 * t).dp
-        val dy = (-260 * t).dp
-        Column(
-            modifier = Modifier
-                .offset(dx, dy)
-                .scale(1f - 0.78f * t)
-                .alpha(1f - 0.15f * t),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            WritingMark(progress = write.value, size = 96)
-            Text(
-                "xyz.log",
-                style = TextStyle(
-                    fontFamily = GroteskFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 24.sp,
-                    color = Tokens.text,
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier.alpha(wordAlpha(write.value) * (1f - t)),
-            )
+
+        // the mark flies from screen-centre to EXACTLY where TopBar's XyzMark sits:
+        //   left = row pad 14 + glass pad 12 = 26dp
+        //   top  = statusBar + row vpad 8 + glass vpad 8 = statusBar + 16dp
+        //   size = 20dp (TopBar XyzMark size)
+        val startSize = 96.dp
+        val endSize = 20.dp
+        val markSize = lerp(startSize, endSize, t)
+        val startX = (maxWidth - startSize) / 2f
+        val startY = (maxHeight - startSize) / 2f - 44.dp
+        val endX = 26.dp
+        val endY = statusTop + 16.dp
+        val x = lerp(startX, endX, t)
+        val y = lerp(startY, endY, t)
+
+        Box(Modifier.offset(x, y).size(markSize)) {
+            WritingMark(progress = write.value, size = markSize)
         }
+
+        // wordmark: centred just below the starting mark, fades out as the fly begins
+        Text(
+            "xyz.log",
+            style = TextStyle(
+                fontFamily = GroteskFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 24.sp,
+                color = Tokens.text,
+                textAlign = TextAlign.Center,
+            ),
+            modifier = Modifier
+                .offset(x = 0.dp, y = startY + startSize + 10.dp)
+                .fillMaxWidth()
+                .alpha(wordAlpha(write.value) * (1f - (t * 2f).coerceAtMost(1f))),
+        )
     }
 }
 
@@ -112,8 +118,8 @@ private fun wordAlpha(p: Float): Float {
 }
 
 @Composable
-private fun WritingMark(progress: Float, size: Int) {
-    Canvas(Modifier.size(size.dp)) {
+private fun WritingMark(progress: Float, size: Dp) {
+    Canvas(Modifier.size(size)) {
         val t = progress * WRITE_MS
         for (pen in PENS) {
             val local = ((t - pen.start) / pen.dur).coerceIn(0f, 1f)

@@ -5,18 +5,18 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingTop="4dp"
-    android:paddingBottom="4dp">
+    android:paddingTop="2dp"
+    android:paddingBottom="2dp">
 
     <TextView
         android:id="@+id/row_box"
-        android:layout_width="18dp"
-        android:layout_height="18dp"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
         android:gravity="center"
         android:background="@drawable/circle_outline"
         android:text=""
         android:textColor="@color/th_text"
-        android:textSize="11sp" />
+        android:textSize="10sp" />
 
     <TextView
         android:id="@+id/row_name"
@@ -25,11 +25,11 @@
         android:layout_weight="1"
         android:layout_marginStart="8dp"
         android:fontFamily="@font/roboto_mono"
-        android:maxLines="2"
+        android:maxLines="1"
         android:ellipsize="end"
         android:text="Task"
         android:textColor="@color/th_text"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/row_meta"
@@ -38,6 +38,6 @@
         android:layout_marginStart="6dp"
         android:fontFamily="@font/roboto_mono"
         android:text=""
-        android:textColor="@color/th_text"
-        android:textSize="11sp" />
+        android:textColor="@color/th_accent_bright"
+        android:textSize="10sp" />
 </LinearLayout>

@@ -22,6 +22,24 @@ pub fn set_opacity(window: &WebviewWindow, pct: u32) {
     }
 }
 
+/// Round the window's corners at the OS level (Windows 11). A borderless,
+/// transparent, shadow-less window gets square corners from DWM; CSS rounding of
+/// the glass alone reads as square on the real window, so we ask DWM to round the
+/// actual window region — the native Win11 round the widget had before its shadow
+/// was turned off.
+pub fn set_rounded(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        if let Ok(h) = window.hwnd() {
+            win::set_rounded(h.0 as isize);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
 pub fn set_pinned(window: &WebviewWindow, on: bool) {
     // in gadget mode the window stays at the bottom (on the desktop); turning it
     // off makes it normal again. The taskbar icon is kept so it's never "lost".
@@ -43,22 +61,49 @@ mod win {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::core::{w, PCWSTR};
     use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, TRUE, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowExW, FindWindowW, GetWindowLongPtrW, SendMessageTimeoutW,
-        SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA,
-        SMTO_NORMAL, WS_EX_LAYERED,
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DWM_WINDOW_CORNER_PREFERENCE,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, FindWindowExW, FindWindowW, SendMessageTimeoutW, SetParent, SMTO_NORMAL,
+    };
+
+    pub fn set_rounded(hwnd: isize) {
+        let hwnd = HWND(hwnd as *mut _);
+        // Win11 paints its 1px light system border as part of the ROUNDED-corner FRAME,
+        // and neither DWMWA_BORDER_COLOR nor a SetWindowRgn region suppresses it on a
+        // per-pixel-transparent window (the region actually makes Windows draw a frame
+        // around it). So we tell DWM NOT to round the window at all — no frame, no border
+        // — and let the rounded look come from CSS (the cards' radius and, on hover, the
+        // glass's border-radius), which composites fine on a transparent window and leaves
+        // the window edge see-through. BORDER_COLOR=NONE stays as belt-and-suspenders.
+        let pref: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_DONOTROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &pref as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            );
+            let border_none = COLORREF(0xFFFF_FFFE);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_none as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<COLORREF>() as u32,
+            );
+        }
+    }
 
     static WORKERW: AtomicIsize = AtomicIsize::new(0);
 
     pub fn set_opacity(hwnd: isize, pct: u32) {
-        let hwnd = HWND(hwnd as *mut _);
-        unsafe {
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_LAYERED.0 as isize));
-            let alpha = ((pct.min(100) * 255) / 100) as u8;
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-        }
+        // Opacity is applied in CSS now: the cards' glass fill uses --xl-opacity, so
+        // the window stays fully per-pixel transparent. A window-wide layered alpha
+        // (LWA_ALPHA) would veil the ENTIRE rectangle — including the area behind the
+        // cards that must stay truly see-through — so it is deliberately not applied.
+        let _ = (hwnd, pct);
     }
 
     unsafe extern "system" fn enum_proc(top: HWND, _l: LPARAM) -> BOOL {

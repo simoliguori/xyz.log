@@ -10,10 +10,17 @@ class Prefs(context: Context) {
         get() = sp.getString("treeUri", null)
         set(value) = sp.edit().putString("treeUri", value).apply()
 
-    /** Data subfolder inside the vault (same setting as the Obsidian plugin) */
+    /** Data subfolder inside the vault (same setting as the Obsidian plugin).
+        An empty string means the tracker files sit at the picked tree root. */
     var folder: String
         get() = sp.getString("folder", "xyz.log")!!
-        set(value) = sp.edit().putString("folder", value.trim().ifEmpty { "xyz.log" }).apply()
+        set(value) = sp.edit().putString("folder", value.trim()).apply()
+
+    /** Whether the data folder has been resolved (located or created) for the
+        current tree, so we don't re-scan the whole vault on every load. */
+    var folderResolved: Boolean
+        get() = sp.getBoolean("folderResolved", false)
+        set(value) = sp.edit().putBoolean("folderResolved", value).apply()
 
     /** Widget background opacity, 0–100 (text always stays opaque) */
     var widgetAlpha: Int
@@ -35,6 +42,29 @@ class Prefs(context: Context) {
     var dayEnd: String
         get() = sp.getString("dayEnd", "00:00")!!
         set(value) = sp.edit().putString("dayEnd", value).apply()
+
+    /** The full-app web UI's AppConfig, stored verbatim as JSON (it owns its own
+        settings model, shared with the Windows widget). */
+    var webConfig: String?
+        get() = sp.getString("webConfig", null)
+        set(value) = sp.edit().putString("webConfig", value).apply()
+
+    /** Per-widget body mode for the main widget: "habits" or "tasks". */
+    fun widgetMode(widgetId: Int): String = sp.getString("wmode_$widgetId", "habits") ?: "habits"
+    fun setWidgetMode(widgetId: Int, mode: String) = sp.edit().putString("wmode_$widgetId", mode).apply()
+
+    /** Last-read raw contents of the three tracker files, cached so the app (and
+        widgets) can show the previous state instantly while the slow SAF read runs
+        in the background. Null until the first successful read. */
+    var cacheHabits: String?
+        get() = sp.getString("cache_habits", null)
+        set(value) = sp.edit().putString("cache_habits", value).apply()
+    var cacheLog: String?
+        get() = sp.getString("cache_log", null)
+        set(value) = sp.edit().putString("cache_log", value).apply()
+    var cacheTodo: String?
+        get() = sp.getString("cache_todo", null)
+        set(value) = sp.edit().putString("cache_todo", value).apply()
 
     companion object {
         const val DEFAULT_ACCENT = "#44437A"

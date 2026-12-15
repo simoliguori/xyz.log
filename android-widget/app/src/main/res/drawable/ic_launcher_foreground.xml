@@ -1,19 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- xyz.log brand mark — the 4-layer glyph from ui/Glass.kt (design space 240,
+     viewBox 40..200), scaled to 0.82 to sit inside the adaptive-icon safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:strokeColor="#8887c5"
-        android:strokeWidth="4"
-        android:fillColor="#00000000"
-        android:pathData="M54,32a22,22 0 1,0 0,44a22,22 0 1,0 0,-44z" />
-    <path
-        android:strokeColor="#dcdcdc"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"
-        android:pathData="M45,54.5L51.5,61L64,47" />
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <group
+        android:scaleX="0.82"
+        android:scaleY="0.82"
+        android:pivotX="120"
+        android:pivotY="120">
+
+        <!-- plate: top bar -->
+        <path
+            android:fillColor="#6E76B9"
+            android:pathData="M77.73,65 L162.27,65 L205.73,47 L34.27,47 Z" />
+        <!-- plate: bottom bar -->
+        <path
+            android:fillColor="#6E76B9"
+            android:pathData="M34.27,193 L205.73,193 L162.27,175 L77.73,175 Z" />
+
+        <!-- back-slash body -->
+        <path android:pathData="M34.27,47 L113.64,126.36 L162.27,175 L205.73,193 L126.36,113.64 L77.73,65 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="56" android:startY="56"
+                    android:endX="184" android:endY="184">
+                    <item android:offset="0" android:color="#A0A3D7" />
+                    <item android:offset="1" android:color="#5E639E" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- forward diagonal -->
+        <path android:pathData="M162.27,65 L34.27,193 L77.73,175 L205.73,47 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="184" android:startY="56"
+                    android:endX="56" android:endY="184">
+                    <item android:offset="0" android:color="#767EBF" />
+                    <item android:offset="0.5" android:color="#6E76B9" />
+                    <item android:offset="1" android:color="#626AAE" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

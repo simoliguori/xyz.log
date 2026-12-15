@@ -3,11 +3,12 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_window_state::StateFlags;
 
 mod config;
 mod gadget;
@@ -87,6 +88,11 @@ fn create_data_folder(parent: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn create_data_folder_in_vault(vault: String) -> Result<String, String> {
+    vault::create_data_folder_in_vault(&vault).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn windows_accent() -> Option<String> {
     #[cfg(windows)]
     {
@@ -112,13 +118,46 @@ fn open_note(state: State<AppState>, note: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn minimize_window(window: WebviewWindow) {
-    let _ = window.minimize();
+fn open_url(url: String) -> Result<(), String> {
+    // only follow http(s) links, never arbitrary schemes handed to the shell
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("unsupported url".into());
+    }
+    vault::open_url(&url).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn close_window(window: WebviewWindow) {
-    let _ = window.close();
+fn set_onboard_window(window: WebviewWindow, state: State<AppState>, on: bool, width: f64, height: f64) {
+    // First-run onboarding gets a fixed size measured to the content (no scroll, no
+    // dead space); once a vault is linked we restore the normal resizable widget.
+    if on {
+        let w = if width > 100.0 { width } else { 400.0 };
+        let h = if height > 100.0 { height } else { 560.0 };
+        let _ = window.set_resizable(false);
+        let _ = window.set_size(tauri::LogicalSize::new(w, h));
+        let _ = window.center();
+    } else {
+        let _ = window.set_resizable(true);
+        let _ = window.set_size(tauri::LogicalSize::new(900.0, 560.0));
+        let _ = window.center();
+    }
+    // changing the window frame (resizable/size) drops the Win32 layered-window
+    // alpha, so re-apply the saved opacity to keep the glass translucency
+    let pct = state.config.lock().unwrap().opacity;
+    gadget::set_opacity(&window, pct);
+}
+
+#[tauri::command]
+fn minimize_window(app: AppHandle) {
+    // No taskbar button (skipTaskbar), so a classic minimize would vanish with no way
+    // back. Both the − and ✕ tuck the widget into the tray instead; bring it back from
+    // the tray icon. Only the tray menu's "Quit" actually exits.
+    hide_widget(&app);
+}
+
+#[tauri::command]
+fn close_window(app: AppHandle) {
+    hide_widget(&app);
 }
 
 #[tauri::command]
@@ -174,12 +213,25 @@ fn set_bad_strip(app: AppHandle, state: State<AppState>, on: bool) -> Result<(),
 
 #[tauri::command]
 fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
-    use tauri_plugin_autostart::ManagerExt;
-    let m = app.autolaunch();
-    if on {
-        m.enable().map_err(|e| e.to_string())
-    } else {
-        m.disable().map_err(|e| e.to_string())
+    // Only the installed release build is allowed to register itself for
+    // Windows startup. In a dev build (`tauri dev`) this is a no-op, otherwise
+    // the debug exe — which loads the Vite dev server at localhost:5177 — would
+    // overwrite the boot entry and show a "localhost refused the connection"
+    // page at every startup. See the setup() hook for the same guard.
+    #[cfg(debug_assertions)]
+    {
+        let _ = (&app, on);
+        Ok(())
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let m = app.autolaunch();
+        if on {
+            m.enable().map_err(|e| e.to_string())
+        } else {
+            m.disable().map_err(|e| e.to_string())
+        }
     }
 }
 
@@ -198,6 +250,55 @@ fn reposition_strip(main: &WebviewWindow, strip: &WebviewWindow, height: u32) {
     }
 }
 
+/// Bring the widget back from the tray: show + focus the main window, and re-dock the
+/// bad-habits strip if it's enabled and a vault is linked.
+fn show_widget(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    let state = app.state::<AppState>();
+    let (strip_on, height, has_folder) = {
+        let cfg = state.config.lock().unwrap();
+        (
+            cfg.bad_strip.show,
+            cfg.bad_strip.height,
+            !cfg.folder.trim().is_empty(),
+        )
+    };
+    if strip_on && has_folder {
+        if let (Some(main), Some(strip)) =
+            (app.get_webview_window("main"), app.get_webview_window("strip"))
+        {
+            reposition_strip(&main, &strip, height);
+            let _ = strip.show();
+        }
+    }
+}
+
+/// Tuck the widget into the tray (hide the main window and the strip). Not a quit — the
+/// app keeps running in the background with only its tray icon.
+fn hide_widget(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    if let Some(strip) = app.get_webview_window("strip") {
+        let _ = strip.hide();
+    }
+}
+
+fn toggle_widget(app: &AppHandle) {
+    let visible = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if visible {
+        hide_widget(app);
+    } else {
+        show_widget(app);
+    }
+}
+
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let strip_on = app.state::<AppState>().config.lock().unwrap().bad_strip.show;
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
@@ -211,16 +312,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .tooltip("xyz.log")
         .menu(&menu)
         .on_menu_event(move |app, event| match event.id.as_ref() {
-            "show" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = if w.is_visible().unwrap_or(false) {
-                        w.hide()
-                    } else {
-                        let _ = w.show();
-                        w.set_focus()
-                    };
-                }
-            }
+            "show" => toggle_widget(app),
             "strip" => {
                 let state = app.state::<AppState>();
                 let (on, height) = {
@@ -246,6 +338,17 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             "quit" => app.exit(0),
             _ => {}
+        })
+        // left-click the tray icon to show/hide the widget (right-click opens the menu)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_widget(tray.app_handle());
+            }
         })
         .build(app)?;
     Ok(())
@@ -304,6 +407,10 @@ pub fn run() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_denylist(&["strip"])
+                // Only restore WHERE and HOW BIG — never visibility. The widget must
+                // always come up visible, in the exact spot it was left, on every OS
+                // launch (and tauri.conf no longer centers it, so this restore wins).
+                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE)
                 .build(),
         )
         // self-update from GitHub releases, and relaunch after installing
@@ -333,8 +440,11 @@ pub fn run() {
             obsidian_accent,
             windows_accent,
             open_note,
+            open_url,
+            set_onboard_window,
             locate_data_folder,
             create_data_folder,
+            create_data_folder_in_vault,
             minimize_window,
             close_window
         ])
@@ -344,12 +454,29 @@ pub fn run() {
 
             let main = app.get_webview_window("main");
             if let Some(window) = &main {
+                // Kill the native window shadow explicitly at runtime. The config
+                // `shadow:false` is unreliable on transparent windows (it would leave a
+                // rectangular drop shadow around the whole window), so we also call it
+                // here; the per-card shadow is recreated in CSS instead.
+                let _ = window.set_shadow(false);
+                // stop Win11 drawing its bordered rounded frame (no border); the rounded
+                // corners come from CSS instead (the glass's border-radius)
+                gadget::set_rounded(window);
                 gadget::set_opacity(window, cfg.opacity);
                 if cfg.pinned {
                     gadget::set_pinned(window, true);
                 } else {
                     let _ = window.set_always_on_bottom(false);
                 }
+                // The widget lives in the tray: a close request (Alt+F4, or a
+                // programmatic close) must hide it, never quit. Quit is tray → "Quit".
+                let close_handle = window.app_handle().clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        hide_widget(&close_handle);
+                    }
+                });
             }
 
             // Bad-habits strip: a second window docked flush under the main one,
@@ -375,6 +502,12 @@ pub fn run() {
                 });
             }
 
+            // Sync the Windows autostart entry to the saved preference — but
+            // only in the installed release build. A dev build must never touch
+            // it: the debug exe points at the Vite dev server (localhost:5177),
+            // so registering it would make Windows launch a broken
+            // "localhost refused the connection" window at every boot.
+            #[cfg(not(debug_assertions))]
             {
                 use tauri_plugin_autostart::ManagerExt;
                 let m = app.autolaunch();
