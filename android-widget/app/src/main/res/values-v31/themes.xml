@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Xyzlog" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/th_bg</item>
+        <item name="android:statusBarColor">@color/th_bg</item>
+        <item name="android:navigationBarColor">@color/th_bg</item>
+        <!-- No logo from the system: the page draws it, and then takes it next to the name.
+             A finished one first would show it twice. -->
+        <item name="android:windowSplashScreenBackground">@color/th_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

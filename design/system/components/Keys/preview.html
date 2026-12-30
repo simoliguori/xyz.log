@@ -1,0 +1,14 @@
+<!-- @dsCard group="Controlli" height=190 subtitle="Affonda in 70 ms, torna su con un rimbalzo" -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{padding:20px 26px;display:grid;gap:16px;justify-items:start}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.key{height:48px;min-width:50px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:var(--r-card);border:1px solid var(--border);background:var(--bg2);color:var(--text);font:14px var(--font-body);cursor:pointer}
+.key .nf{font-size:18px}.key.on{background:var(--accent);border-color:var(--accent)}
+.xl-pickbtn,.xl-add-btn{cursor:pointer}
+</style></head><body>
+<div class="row"><button class="xl-tab is-active">Overview</button><button class="xl-tab">Tasks</button><button class="xl-tab">Habits</button></div>
+<div class="row"><button class="xl-pickbtn" aria-label="Data">&#xf073;</button><button class="xl-pickbtn" aria-label="Ora">&#xf017;</button><button class="xl-pickbtn" aria-label="Priorità">&#xf0cb;</button><button class="xl-pickbtn" aria-label="Allega">&#xf0c6;</button><button class="xl-add-btn" aria-label="Aggiungi">+</button><span style="color:var(--muted)">&nbsp;PC, 30 × 27</span></div>
+<div class="row"><button class="key on"><span class="nf">&#xf073;</span>Domani</button><button class="key" aria-label="Ora"><span class="nf">&#xf017;</span></button><button class="key" aria-label="Priorità alta"><span class="nf" style="color:var(--prio-high)">&#xf106;</span></button><button class="key" aria-label="Allega"><span class="nf">&#xf0c6;</span></button><button class="key on" style="width:64px" aria-label="Aggiungi"><span class="nf">&#xf067;</span></button><span style="color:var(--muted)">&nbsp;Telefono, 48 di altezza</span></div>
+<script>XyzLog.installPress();
+document.querySelectorAll(".xl-tab").forEach(t=>t.onclick=()=>{document.querySelectorAll(".xl-tab").forEach(x=>x.classList.toggle("is-active",x===t))});</script>
+</body></html>

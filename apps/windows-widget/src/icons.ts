@@ -65,6 +65,9 @@ function customSvg(icon: string, size: number): string | null {
 	);
 }
 
+/** Stands where no icon has been chosen yet: "pick a symbol". Same as the Obsidian plugin. */
+export const NO_ICON = "lucide-shapes";
+
 /** Unified icon markup for a stored icon token. A few custom tokens render a
     hand-drawn SVG; Nerd Font glyphs ("nf-<name>") render as a font span; legacy
     lucide tokens ("lucide-<name>") fall back to inline SVG so existing vault data

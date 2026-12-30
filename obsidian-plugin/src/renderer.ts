@@ -1,4 +1,6 @@
-import { App, FuzzySuggestModal, getIconIds, Modal, Platform, setIcon, TFile } from "obsidian";
+// shared with the widget and the phone, so a check sounds the same everywhere
+import { playTone, STEPS } from "../../apps/windows-widget/src/tones";
+import { App, FuzzySuggestModal, Menu, getIconIds, Modal, Platform, setIcon, TFile } from "obsidian";
 import type XyzlogPlugin from "./main";
 import {
 	addDays,
@@ -12,6 +14,8 @@ import {
 	streak,
 	todayISO,
 } from "./parser";
+import { dragToOrder } from "./dragorder";
+import { type Branch, branches } from "./outline";
 import { Habit, Priority, Todo } from "./types";
 import { TrackerData } from "./store";
 import { locale, prioLabel, t, tf } from "./strings";
@@ -19,7 +23,6 @@ import { locale, prioLabel, t, tf } from "./strings";
 const PRIO_CLASS: Record<Priority, string> = {
 	[Priority.Highest]: "th-prio-highest",
 	[Priority.High]: "th-prio-high",
-	[Priority.Medium]: "th-prio-medium",
 	[Priority.None]: "th-prio-none",
 	[Priority.Low]: "th-prio-low",
 	[Priority.Lowest]: "th-prio-lowest",
@@ -70,47 +73,12 @@ const TH_SCROLLERS = [
 	".th-cross-cell--history",
 ];
 
-/** Completion sound: a soft two-note "ding" (Web Audio, no external file).
-   Same character as the desktop widget. */
-let thAudioCtx: AudioContext | null = null;
-function playCheckSound(): void {
-	try {
-		const Ctx = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
-			|| (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-		if (!Ctx) return;
-		if (!thAudioCtx) thAudioCtx = new Ctx();
-		const ctx = thAudioCtx;
-		if (ctx.state === "suspended") void ctx.resume();
-		const now = ctx.currentTime;
-
-		const master = ctx.createGain();
-		master.connect(ctx.destination);
-		master.gain.setValueAtTime(0.0001, now);
-		master.gain.exponentialRampToValueAtTime(0.09, now + 0.015);
-		master.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
-
-		// two notes a fifth apart (A5 → E6), soft, with a small tail
-		const notes: [number, number][] = [
-			[880, 0],
-			[1318.51, 0.08],
-		];
-		for (const [freq, t] of notes) {
-			const o = ctx.createOscillator();
-			const g = ctx.createGain();
-			o.type = "sine";
-			o.frequency.setValueAtTime(freq, now + t);
-			o.connect(g);
-			g.connect(master);
-			g.gain.setValueAtTime(0.0001, now + t);
-			g.gain.exponentialRampToValueAtTime(0.9, now + t + 0.02);
-			g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.42);
-			o.start(now + t);
-			o.stop(now + t + 0.45);
-		}
-	} catch (e) {
-		/* audio not available: ignore */
-	}
-}
+/** A box clicks as it goes down and as it comes back up, where the notes start: the very
+   sounds of the desktop widget. */
+const playCheckSound = () => playTone("complete");
+const playUncheckSound = () => playTone("uncomplete");
+const clicksDown = (box: HTMLElement) =>
+	box.addEventListener("pointerdown", (e) => void (e.button === 0 && playTone("press")));
 
 /** Collapse the element (height → 0) then run `fn`, so the rows below slide up. */
 function collapseThenRun(el: HTMLElement, fn: () => void): void {
@@ -239,6 +207,42 @@ function openLightbox(src: string, alt: string): void {
 	window.addEventListener("keydown", onKey);
 }
 
+/** A habit's reminders: the times it has, each with its ×, and one more to add. */
+class RemindersModal extends Modal {
+	constructor(app: App, private habit: Habit, private onChange: (times: string[]) => void) {
+		super(app);
+	}
+
+	onOpen(): void {
+		let times = [...this.habit.reminders].sort();
+		this.titleEl.setText(`${t("reminders")}: ${this.habit.name}`);
+		const chips = this.contentEl.createDiv({ cls: "th-rem-chips" });
+		const set = (next: string[]) => {
+			times = next.sort();
+			this.onChange(times);
+			paint();
+		};
+		const paint = () => {
+			chips.empty();
+			for (const time of times) {
+				const chip = chips.createSpan({ cls: "th-rem-chip", text: time });
+				chip.createSpan({ cls: "th-rem-chip-x", text: "×" }).onclick = () => set(times.filter((o) => o !== time));
+			}
+		};
+		paint();
+		const row = this.contentEl.createDiv({ cls: "th-rem-row" });
+		const input = row.createEl("input", { attr: { type: "time" } });
+		input.value = times.length ? "20:00" : "10:00";
+		row.createEl("button", { cls: "mod-cta", text: t("addReminder") }).onclick = () => {
+			if (/^\d{2}:\d{2}$/.test(input.value) && !times.includes(input.value)) set([...times, input.value]);
+		};
+	}
+
+	onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
 /** (Translucent) popup to edit a task's text, date, time, priority and media. */
 class TaskEditModal extends Modal {
 	constructor(private plugin: XyzlogPlugin, private todo: Todo) {
@@ -249,7 +253,23 @@ class TaskEditModal extends Modal {
 		this.modalEl.addClass("th-task-modal");
 		const { contentEl } = this;
 		contentEl.empty();
-		contentEl.createEl("h3", { cls: "th-tm-title", text: t("editTask") });
+		const head = contentEl.createDiv({ cls: "th-tm-head" });
+		head.createEl("h3", { cls: "th-tm-title", text: t("editTask") });
+		let pinned = this.todo.pinned;
+		// a subtask goes where its task goes
+		if (!this.todo.done && this.todo.depth === 0) {
+			const pin = head.createEl("button", { cls: "th-tm-key", attr: { type: "button" } });
+			setIcon(pin, "pin");
+			const paint = () => {
+				pin.toggleClass("is-set", pinned);
+				pin.setAttrs({ "aria-label": t(pinned ? "unpinTask" : "pinTask"), "aria-pressed": String(pinned) });
+			};
+			pin.onclick = () => {
+				pinned = !pinned;
+				paint();
+			};
+			paint();
+		}
 
 		// split media embeds out of the text: edit the clean text here, manage the
 		// attachments in the gallery below (recombined on save)
@@ -260,6 +280,12 @@ class TaskEditModal extends Modal {
 			cls: "th-tm-text",
 			attr: { type: "text", value: clean, placeholder: t("newTask") },
 		});
+
+		const notes = contentEl.createEl("textarea", {
+			cls: "th-tm-text th-tm-notes",
+			attr: { rows: "2", placeholder: t("description") },
+		});
+		notes.value = this.todo.description ?? "";
 
 		const dateRow = contentEl.createDiv({ cls: "th-tm-row" });
 		const dateInput = dateRow.createEl("input", {
@@ -275,7 +301,6 @@ class TaskEditModal extends Modal {
 			Priority.None,
 			Priority.Lowest,
 			Priority.Low,
-			Priority.Medium,
 			Priority.High,
 			Priority.Highest,
 		]) {
@@ -341,6 +366,8 @@ class TaskEditModal extends Modal {
 				priority: Number(prio.value) as Priority,
 				due: dateInput.value || null,
 				time: timeInput.value || null,
+				pinned,
+				description: notes.value.trim(),
 			});
 			this.close();
 		};
@@ -362,6 +389,10 @@ class TaskEditModal extends Modal {
  */
 export class TrackerRenderer {
 	private expanded = new Set<string>();
+	/** the day chosen in the habits, while it isn't today, and until when (the app does the same) */
+	private habitDay: string | null = null;
+	private habitDayUntil = 0;
+	private dayMove: "" | "back" | "on" = "";
 	/** keys of collapsed groups/categories, to preserve the collapse across renders */
 	private collapsed = new Set<string>();
 	/** settings panel open under the expanded habit */
@@ -513,6 +544,50 @@ export class TrackerRenderer {
 		return logicalToday(dayEndMinutes(this.plugin.settings.dayEnd));
 	}
 
+	private shownHabitDay(): string {
+		const today = this.habitToday();
+		if (this.habitDay && (this.habitDay >= today || Date.now() > this.habitDayUntil)) this.habitDay = null;
+		return this.habitDay ?? today;
+	}
+
+	private showDay(day: string): void {
+		const from = this.shownHabitDay();
+		if (day === from || day > this.habitToday()) return;
+		this.dayMove = day < from ? "back" : "on";
+		this.habitDay = day;
+		// back to today by itself after five minutes
+		this.habitDayUntil = Date.now() + 5 * 60_000;
+		window.setTimeout(() => {
+			if (this.habitDay && Date.now() > this.habitDayUntil) void this.render();
+		}, 5 * 60_000 + 50);
+		void this.render();
+	}
+
+	/** The days a habit can still be ticked on: one back, one on, and the day's name, which
+	    goes back to today. */
+	private renderDaySwitch(head: HTMLElement): void {
+		const today = this.habitToday();
+		const day = this.shownHabitDay();
+		const past = day < today;
+		const box = head.createDiv({ cls: `th-day${past ? " is-past" : ""}` });
+		const key = (icon: string, label: string, days: number, off = false) => {
+			const b = box.createEl("button", { cls: "th-day-key", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			b.disabled = off;
+			b.onclick = () => this.showDay(addDays(day, days));
+		};
+		key("chevron-left", t("dayBefore"), -1);
+		const [y, m, d] = day.split("-").map(Number);
+		const name = box.createEl("button", { cls: "th-day-name", attr: past ? { "aria-label": t("backToToday") } : {} });
+		name.createSpan({
+			cls: this.dayMove ? `th-day-${this.dayMove}` : "",
+			text: !past ? t("today") : day === addDays(today, -1) ? t("yesterday") : new Date(y, m - 1, d).toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "short" }),
+		});
+		name.disabled = !past;
+		name.onclick = () => this.showDay(today);
+		key("chevron-right", t("dayAfter"), 1, !past);
+	}
+
 	/** History overview: one compact row per habit, grouped by category. */
 	private renderHistoryCell(cell: HTMLElement, data: TrackerData, today: string): void {
 		const section = cell.createDiv({ cls: "th-section" });
@@ -587,33 +662,27 @@ export class TrackerRenderer {
 		this.renderHabitRow(section, habit, data.log.get(habit.id) ?? new Map(), this.habitToday());
 	}
 
-	/** Ordered habit groups: a category (icon shared by ≥2 habits) or a lone habit.
-	   Group position follows the first member's position in the frontmatter. */
+	/** The habits by category, each where its first habit is (core habitCategories): a category
+	   has a name of its own, or in files written by hand an icon shared by two habits or more. */
 	private buildHabitGroups(data: TrackerData): { icon: string | null; habits: Habit[] }[] {
-		const byIcon = new Map<string, Habit[]>();
-		for (const h of data.habits) {
-			if (!h.icon) continue;
-			if (!byIcon.has(h.icon)) byIcon.set(h.icon, []);
-			byIcon.get(h.icon)!.push(h);
-		}
-		const groups: { icon: string | null; habits: Habit[] }[] = [];
-		const rendered = new Set<string>();
+		const count = new Map<string, number>();
+		for (const h of data.habits) if (h.icon) count.set(h.icon, (count.get(h.icon) ?? 0) + 1);
+		const named = new Set((data.categories ?? []).filter((c) => c.name).map((c) => c.icon));
+		const groups = new Map<string, { icon: string | null; habits: Habit[] }>();
 		for (const habit of data.habits) {
-			const group = habit.icon ? byIcon.get(habit.icon) : null;
-			if (group && group.length >= 2) {
-				if (rendered.has(habit.icon)) continue;
-				rendered.add(habit.icon);
-				groups.push({ icon: habit.icon, habits: group });
-			} else {
-				groups.push({ icon: null, habits: [habit] });
-			}
+			const icon = habit.icon && (named.has(habit.icon) || count.get(habit.icon)! >= 2) ? habit.icon : null;
+			const key = icon ? `c:${icon}` : `h:${habit.id}`;
+			if (!groups.has(key)) groups.set(key, { icon, habits: [] });
+			groups.get(key)!.habits.push(habit);
 		}
-		return groups;
+		return [...groups.values()];
 	}
 
 	private renderHabits(root: HTMLElement, data: TrackerData): void {
 		const section = root.createDiv({ cls: "th-section" });
-		section.createEl("h2", { text: t("habits"), cls: "th-section-title" });
+		const top = section.createDiv({ cls: "th-section-head" });
+		top.createEl("h2", { text: t("habits"), cls: "th-section-title" });
+		if (data.habits.length) this.renderDaySwitch(top);
 
 		this.renderHabitAddForm(section, data);
 
@@ -623,7 +692,8 @@ export class TrackerRenderer {
 		}
 
 		const today = this.habitToday();
-		const list = section.createDiv({ cls: "th-habit-scroll" });
+		const list = section.createDiv({ cls: `th-habit-scroll${this.dayMove ? ` th-day-${this.dayMove}` : ""}` });
+		this.dayMove = "";
 
 		const groups = this.buildHabitGroups(data);
 		const flatIds = (order: number[]): string[] =>
@@ -702,7 +772,7 @@ export class TrackerRenderer {
 		today: string
 	): HTMLDetailsElement {
 		const saved = (data.categories ?? []).find((c) => c.icon === icon);
-		const name = saved?.name || icon.replace(/^lucide-/, "");
+		const name = saved?.name || icon.replace(/^(lucide|nf)-/, "");
 		const key = `c:${icon}`;
 		const cat = parent.createEl("details", { cls: "th-category", attr: this.collapsibleOpen(key) });
 		this.trackCollapse(cat, key);
@@ -879,9 +949,12 @@ export class TrackerRenderer {
 		dates: Map<string, number>,
 		today: string
 	): HTMLElement {
-		const countToday = dates.get(today) ?? 0;
+		// ticked on the day that is shown; the streak is always up to now
+		const day = this.shownHabitDay();
+		const countToday = dates.get(day) ?? 0;
 		const counterMode = habit.countable || habit.goal > 1;
-		const doneToday = !habit.countable && countToday >= habit.goal;
+		// a daily goal can be reached even by a countable habit; a free count can't
+		const doneToday = (!habit.countable || habit.goal > 1) && countToday >= habit.goal;
 		const card = parent.createDiv({ cls: `th-habit ${doneToday ? "is-done" : ""}` });
 		const row = card.createDiv({ cls: "th-habit-row" });
 
@@ -902,41 +975,44 @@ export class TrackerRenderer {
 			} else {
 				counter.setText(String(countToday));
 			}
-			const atGoal = !habit.countable && countToday >= habit.goal;
+			const atGoal = doneToday;
+			if (!atGoal) clicksDown(counter);
 			counter.onclick = (e) => {
 				e.stopPropagation();
-				if (atGoal) return; // goal reached: don't go further
+				// goal reached: another tap empties it, to count again from none
+				if (atGoal) return void this.plugin.store.clearHabit(habit.id, day);
 				playCheckSound();
 				counter.addClass("th-pop");
-				void this.plugin.store.incrementHabit(habit.id, today);
+				void this.plugin.store.incrementHabit(habit.id, day);
 			};
 			counter.oncontextmenu = (e) => {
 				e.preventDefault();
 				e.stopPropagation();
-				if ((dates.get(today) ?? 0) > 0) void this.plugin.store.decrementHabit(habit.id, today);
+				if ((dates.get(day) ?? 0) > 0) void this.plugin.store.decrementHabit(habit.id, day);
 			};
 			const minus = row.createEl("button", {
-				cls: `th-count-minus ${countToday > 0 ? "" : "th-hidden"}`,
+				cls: `th-count-minus ${countToday > 0 && habit.goal <= 1 ? "" : "th-hidden"}`,
 				text: "−",
 				attr: { "aria-label": tf.decrementNamed(habit.name), title: tf.decrementNamed(habit.name) },
 			});
 			minus.onclick = (e) => {
 				e.stopPropagation();
-				if ((dates.get(today) ?? 0) > 0) void this.plugin.store.decrementHabit(habit.id, today);
+				if ((dates.get(day) ?? 0) > 0) void this.plugin.store.decrementHabit(habit.id, day);
 			};
 		} else {
 			const check = row.createEl("button", {
-				cls: `th-check ${dates.has(today) ? "is-done" : ""}`,
+				cls: `th-check ${dates.has(day) ? "is-done" : ""}`,
 				attr: { "aria-label": tf.markToday(habit.name) },
 			});
 			setIcon(check, "check");
+			clicksDown(check);
 			check.onclick = (e) => {
 				e.stopPropagation();
-				if (!dates.has(today)) {
+				if (!dates.has(day)) {
 					playCheckSound();
 					check.addClass("th-pop");
-				}
-				void this.plugin.store.toggleHabit(habit.id, today);
+				} else playUncheckSound();
+				void this.plugin.store.toggleHabit(habit.id, day);
 			};
 		}
 
@@ -944,16 +1020,18 @@ export class TrackerRenderer {
 		const name = row.createDiv({ cls: "th-habit-name" });
 		name.createSpan({ text: habit.name });
 
-		const s = streak(dates, today);
+		const s = streak(dates, today, habit.goal, habit.cadence);
 		if (s > 0) {
 			row.createSpan({ cls: "th-streak", text: `${s}×` });
 		}
 
 		const strip = row.createDiv({ cls: "th-strip" });
+		// it stays on this week while the shown day is in it, then follows it back
+		const end = day < addDays(today, -6) ? day : today;
 		for (let i = 6; i >= 0; i--) {
-			const d = addDays(today, -i);
+			const d = addDays(end, -i);
 			strip.createDiv({
-				cls: `th-dot ${dates.has(d) ? "is-done" : ""} ${d === today ? "is-today" : ""}`,
+				cls: `th-dot ${(dates.get(d) ?? 0) >= habit.goal ? "is-done" : ""} ${d === day ? "is-today" : d === today ? "is-now" : ""}`,
 				attr: { "aria-label": d },
 			});
 		}
@@ -970,6 +1048,18 @@ export class TrackerRenderer {
 			}
 		};
 
+		card.oncontextmenu = (e) => {
+			e.preventDefault();
+			const menu = new Menu();
+			menu.addItem((i) => i.setTitle(habit.reminders.length ? `${t("reminders")}: ${habit.reminders.join(", ")}` : t("addReminder"))
+				.setIcon("bell").onClick(() => new RemindersModal(this.plugin.app, habit, (times) => void this.plugin.store.setHabitReminders(habit.id, times)).open()));
+			menu.addItem((i) => i.setTitle(t("settings")).setIcon("settings").onClick(() => {
+				this.expanded.add(habit.id);
+				this.settingsOpen.add(`s:${habit.id}`);
+				void this.render();
+			}));
+			menu.showAtMouseEvent(e);
+		};
 		row.onclick = () => {
 			if (this.expanded.has(habit.id)) this.expanded.delete(habit.id);
 			else this.expanded.add(habit.id);
@@ -1079,10 +1169,12 @@ export class TrackerRenderer {
 		};
 	}
 
-	/** GitHub-style heatmap: columns = weeks (Mon→Sun), months labelled on top. */
+	/** The history: a column per week, months on top, weekday names on the left. */
 	private renderHeatmap(parent: HTMLElement, dates: Map<string, number>, today: string): void {
 		const weeks = this.plugin.settings.heatmapWeeks;
-		const scroller = parent.createDiv({ cls: "th-heatmap" });
+		const box = parent.createDiv({ cls: "th-heatmap" });
+		const days = box.createDiv({ cls: "th-heatmap-days", attr: { "aria-hidden": "true" } });
+		const scroller = box.createDiv({ cls: "th-heatmap-scroll" });
 		const monthsRow = scroller.createDiv({ cls: "th-heatmap-months" });
 		const grid = scroller.createDiv({ cls: "th-heatmap-grid" });
 
@@ -1090,6 +1182,7 @@ export class TrackerRenderer {
 		const dow = (t0.getDay() + 6) % 7; // 0 = Monday
 		const mondayOfThisWeek = addDays(today, -dow);
 		const start = addDays(mondayOfThisWeek, -(weeks - 1) * 7);
+		for (let d = 0; d < 7; d++) days.createSpan({ text: this.weekdayShort(addDays(start, d)) });
 
 		let done = 0;
 		let prevMonth = "";
@@ -1112,7 +1205,14 @@ export class TrackerRenderer {
 					cell.addClass("is-done");
 					done++;
 				}
-				if (date === today) cell.addClass("is-today");
+				if (date === this.shownHabitDay()) cell.addClass("is-today");
+				else if (date === today) cell.addClass("is-now");
+				if (date <= today) {
+					cell.onclick = (e) => {
+						e.stopPropagation();
+						this.showDay(date);
+					};
+				}
 			}
 		}
 
@@ -1121,6 +1221,11 @@ export class TrackerRenderer {
 		requestAnimationFrame(() => {
 			scroller.scrollLeft = scroller.scrollWidth;
 		});
+	}
+
+	private weekdayShort(iso: string): string {
+		const [y, m, d] = iso.split("-").map(Number);
+		return new Date(y, m - 1, d).toLocaleDateString(locale(), { weekday: "short" }).toLowerCase();
 	}
 
 	private monthShort(iso: string): string {
@@ -1141,13 +1246,16 @@ export class TrackerRenderer {
 		const today = todayISO();
 		const week = addDays(today, 7);
 		const open = data.todos.filter((t) => !t.done);
-		const byPrioThenDue = (a: Todo, b: Todo) =>
-			a.priority - b.priority || (a.due ?? "9999").localeCompare(b.due ?? "9999");
+		// the app's order (core groupTodos): day, hour, priority
+		const byDue = (a: Todo, b: Todo) =>
+			(a.due ?? "").localeCompare(b.due ?? "") || (a.time ?? "99:99").localeCompare(b.time ?? "99:99") || a.priority - b.priority;
+		const late = (a: Todo, b: Todo) =>
+			this.plugin.settings.overdueNewest ? (b.due ?? "").localeCompare(a.due ?? "") || b.lineNo - a.lineNo : byDue(a, b);
 		// no date: newest on top (reverse insertion order)
 		const byNewest = (a: Todo, b: Todo) => b.lineNo - a.lineNo;
 
 		// Tasks exported from a note get their own section, above everything else.
-		const dated = open.filter((td) => !td.source);
+		const dated = open.filter((td) => !td.source && !(td.pinned && td.depth === 0));
 		// Only top-level tasks are bucketed/sorted; a task's open subtasks ride
 		// along right under it (indented), instead of scattering into their own
 		// date groups.
@@ -1162,16 +1270,17 @@ export class TrackerRenderer {
 			return out;
 		};
 		const renderWithSubs = (parentEl: HTMLElement, todo: Todo) => {
-			this.renderTodoRow(parentEl, todo, today);
-			for (const sub of subtasksOf(todo)) this.renderTodoRow(parentEl, sub, today);
+			this.renderTodoRows(parentEl, [todo, ...subtasksOf(todo)], data.todos, today);
 		};
-		// Events with a future date (and today's) sit above overdue/missed ones;
-		// undated tasks go last (newest first).
+		const { overdueTop, overdueLast } = this.plugin.settings;
+		const pinOverdue = overdueTop || overdueLast;
+		const todayFirst = (a: Todo, b: Todo) => Number(a.due! < today) - Number(b.due! < today) || (a.due! < today ? late(a, b) : byDue(a, b));
+		// what is coming, then the undated tasks (newest first)
 		const groups: [string, Todo[], string, (a: Todo, b: Todo) => number][] = [
-			[t("today"), tops.filter((td) => td.due === today), "", byPrioThenDue],
-			[t("next7"), tops.filter((td) => td.due && td.due > today && td.due <= week), "", byPrioThenDue],
-			[t("later"), tops.filter((td) => td.due && td.due > week), "", byPrioThenDue],
-			[t("overdue"), tops.filter((td) => td.due && td.due < today), "th-group-overdue", byPrioThenDue],
+			// without a group of their own the missed ones are still to be done today
+			[t("today"), tops.filter((td) => td.due && (pinOverdue ? td.due === today : td.due <= today)), "", todayFirst],
+			[t("next7"), tops.filter((td) => td.due && td.due > today && td.due <= week), "", byDue],
+			[t("later"), tops.filter((td) => td.due && td.due > week), "", byDue],
 			[t("noDate"), tops.filter((td) => !td.due), "", byNewest],
 		];
 
@@ -1179,32 +1288,55 @@ export class TrackerRenderer {
 			list.createDiv({ cls: "th-empty", text: t("allDone") });
 		}
 
-		// "Overdue on top": pull overdue tasks into a pinned block above everything
-		// else when the setting is enabled (and skip the normal overdue group below).
-		const pinOverdue = this.plugin.settings.overdueTop;
-		if (pinOverdue) {
-			const overdueTodos = tops
-				.filter((td) => td.due && td.due < today)
-				.sort(byPrioThenDue);
-			if (overdueTodos.length) {
-				const key = "g:overdue-pin";
-				const group = list.createEl("details", {
-					cls: "th-group th-group-overdue",
-					attr: this.collapsibleOpen(key),
-				});
-				this.trackCollapse(group, key);
-				const h = group.createEl("summary", { cls: "th-group-title" });
-				h.createSpan({ text: t("overdue") });
-				h.createSpan({ cls: "th-group-count", text: String(overdueTodos.length) });
-				setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
-				for (const todo of overdueTodos) renderWithSubs(group, todo);
-			}
+		// what was pinned: before everything, in the order it was dragged into
+		const pinned = open
+			.filter((td) => td.pinned && td.depth === 0)
+			.sort((a, b) => a.pinOrder - b.pinOrder || (a.due ?? "9999").localeCompare(b.due ?? "9999") || byDue(a, b) || byNewest(a, b));
+		if (pinned.length) {
+			const key = "g:pinned";
+			const group = list.createEl("details", { cls: "th-group th-group-pinned", attr: this.collapsibleOpen(key) });
+			this.trackCollapse(group, key);
+			const h = group.createEl("summary", { cls: "th-group-title" });
+			setIcon(h.createSpan({ cls: "th-group-pin", attr: { "aria-hidden": "true" } }), "pin");
+			h.createSpan({ text: t("pinned") });
+			h.createSpan({ cls: "th-group-count", text: String(pinned.length) });
+			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
+			const blocks = pinned.map((todo) => {
+				const block = group.createDiv({ cls: "th-pin-block" });
+				renderWithSubs(block, todo);
+				return block;
+			});
+			if (blocks.length > 1)
+				for (const b of blocks)
+					b.querySelector(".th-todo-main")?.createSpan({ cls: "th-pin-grip", text: "⠿", attr: { "data-grip": "", "aria-hidden": "true" } });
+			dragToOrder(blocks, (order) => void this.plugin.store.orderPins(order.map((i) => pinned[i].raw)));
 		}
 
+		// the overdue ones in a block of their own, above everything else or below what is coming
+		const renderOverdue = () => {
+			const overdueTodos = tops
+				.filter((td) => td.due && td.due < today)
+				.sort(late);
+			if (!overdueTodos.length) return;
+			const key = "g:overdue-pin";
+			const group = list.createEl("details", {
+				cls: "th-group th-group-overdue",
+				attr: this.collapsibleOpen(key),
+			});
+			this.trackCollapse(group, key);
+			const h = group.createEl("summary", { cls: "th-group-title" });
+			h.createSpan({ text: t("overdue") });
+			h.createSpan({ cls: "th-group-count", text: String(overdueTodos.length) });
+			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
+			for (const todo of overdueTodos) renderWithSubs(group, todo);
+		};
+		if (overdueTop) renderOverdue();
+
 		// one section per note, latest export first (sections are appended to Todo.md)
+		const pinnedRows = new Set(pinned.flatMap((td) => [td, ...subtasksOf(td)]));
 		const bySource = new Map<string, Todo[]>();
 		for (const td of open) {
-			if (!td.source) continue;
+			if (!td.source || pinnedRows.has(td)) continue;
 			if (!bySource.has(td.source)) bySource.set(td.source, []);
 			bySource.get(td.source)!.push(td);
 		}
@@ -1220,12 +1352,13 @@ export class TrackerRenderer {
 			h.createSpan({ cls: "th-group-count", text: String(todos.length) });
 			this.renderNoteLink(h, source);
 			setIcon(h.createDiv({ cls: "th-cat-chevron", attr: { "aria-hidden": "true" } }), "chevron-down");
-			for (const todo of todos) this.renderTodoRow(group, todo, today);
+			this.renderTodoRows(group, todos, data.todos, today);
 		}
 
 		for (const [label, todos, cls, sortFn] of groups) {
+			// the undated ones come after the overdue
+			if (overdueLast && label === t("noDate")) renderOverdue();
 			if (todos.length === 0) continue;
-			if (pinOverdue && label === t("overdue")) continue;
 			const key = `g:${label}`;
 			const group = list.createEl("details", {
 				cls: `th-group ${cls}`,
@@ -1245,11 +1378,8 @@ export class TrackerRenderer {
 		if (doneTodos.length > 0) {
 			const details = list.createEl("details", { cls: "th-done-group" });
 			details.createEl("summary", { text: tf.completed(doneTodos.length) });
-			for (const todo of doneTodos
-				.sort((a, b) => (b.doneDate ?? "").localeCompare(a.doneDate ?? ""))
-				.slice(0, 30)) {
-				this.renderTodoRow(details, todo, today);
-			}
+			const latest = doneTodos.sort((a, b) => (b.doneDate ?? "").localeCompare(a.doneDate ?? "")).slice(0, 30);
+			this.renderTodoRows(details, latest, data.todos, today);
 		}
 	}
 
@@ -1293,9 +1423,9 @@ export class TrackerRenderer {
 					const ssum = sub.createEl("summary", { cls: "th-subfolder-title" });
 					ssum.createSpan({ text: secName });
 					ssum.createSpan({ cls: "th-group-count", text: String(todos.length) });
-					for (const todo of todos) this.renderTodoRow(sub, todo, today);
+					this.renderTodoRows(sub, todos, data.todos, today);
 				} else {
-					for (const todo of todos) this.renderTodoRow(folder, todo, today);
+					this.renderTodoRows(folder, todos, data.todos, today);
 				}
 			}
 		}
@@ -1331,7 +1461,6 @@ export class TrackerRenderer {
 			Priority.None,
 			Priority.Lowest,
 			Priority.Low,
-			Priority.Medium,
 			Priority.High,
 			Priority.Highest,
 		]) {
@@ -1359,14 +1488,20 @@ export class TrackerRenderer {
 		};
 	}
 
-	private renderTodoRow(parent: HTMLElement, todo: Todo, today: string): void {
+	/** The rows of a list, subtasks joined to the box of their task by a branch. */
+	private renderTodoRows(parent: HTMLElement, todos: Todo[], all: Todo[], today: string): void {
+		const tree = branches(all, todos);
+		todos.forEach((todo, i) => this.renderTodoRow(parent, todo, today, tree[i]));
+	}
+
+	private renderTodoRow(parent: HTMLElement, todo: Todo, today: string, { level, open, parent: hasUnder }: Branch): void {
 		const wrap = parent.createDiv({ cls: `th-todo ${todo.done ? "is-done" : ""}` });
-		if (todo.depth > 0) {
-			// subtasks sit indented under their parent, with a thin connector rail
-			wrap.style.marginLeft = `${Math.min(todo.depth, 6) * 16}px`;
-			wrap.style.borderLeft = "1px solid var(--background-modifier-border)";
-			wrap.style.paddingLeft = "8px";
-		}
+		if (level) wrap.style.setProperty("--level", String(level));
+		const line = (cls: string, at: number) =>
+			wrap.createSpan({ cls: `th-branch ${cls}`, attr: { "aria-hidden": "true" } }).style.setProperty("--at", String(at));
+		open.forEach((on, at) => on && line("is-through", at));
+		if (level) line("is-to", level - 1);
+		if (hasUnder) line("is-from", level);
 		// animated appearance of the just-created task (inverse of the collapse)
 		if (this.pendingNew && todo.raw === this.pendingNew) {
 			wrap.addClass("th-appear");
@@ -1379,9 +1514,11 @@ export class TrackerRenderer {
 			attr: { "aria-label": todo.done ? t("reopen") : t("complete") },
 		});
 		setIcon(check, "check");
+		clicksDown(check);
 		check.onclick = (e) => {
 			e.stopPropagation();
 			if (todo.done) {
+				playUncheckSound();
 				void this.plugin.store.toggleTodo(todo);
 				return;
 			}
@@ -1390,7 +1527,26 @@ export class TrackerRenderer {
 			playCheckSound();
 			check.addClass("is-done");
 			check.addClass("th-pop");
-			window.setTimeout(() => collapseThenRun(wrap, () => void this.plugin.store.toggleTodo(todo)), 300);
+			// its subtasks follow one by one, top to bottom, then they all go together
+			const under: HTMLElement[] = [];
+			for (let r = wrap.nextElementSibling as HTMLElement | null; r?.hasClass("th-todo"); r = r.nextElementSibling as HTMLElement | null) {
+				if ((Number(r.style.getPropertyValue("--level")) || 0) <= level) break;
+				under.push(r);
+			}
+			const boxes = under.map((r) => r.querySelector<HTMLElement>(".th-check:not(.is-done)")).filter((b) => b !== null);
+			const step = Math.min(130, 900 / (boxes.length || 1));
+			boxes.forEach((box, i) =>
+				window.setTimeout(() => {
+					playTone(STEPS[Math.min(i, STEPS.length - 1)]);
+					box.addClass("is-done");
+					box.addClass("th-pop");
+				}, 200 + i * step)
+			);
+			const after = boxes.length ? 200 + (boxes.length - 1) * step : 0;
+			window.setTimeout(() => {
+				for (const r of under) collapseThenRun(r, () => {});
+				collapseThenRun(wrap, () => void this.plugin.store.toggleTodo(todo));
+			}, 300 + after);
 		};
 
 		if (todo.priority !== Priority.None) {

@@ -1,0 +1,17 @@
+<!-- @dsCard height=288 -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{position:relative;width:960px;height:288px;overflow:hidden;background:var(--bg)}
+svg{position:absolute;inset:0}.lav{fill:var(--mark-lavender)}.peri{fill:var(--mark-periwinkle)}.ind{fill:var(--mark-indigo)}.surf{fill:var(--surface)}.ink{fill:var(--bg)}.acc{fill:var(--accent)}.tile{rx:var(--r-check)}
+.t{position:absolute;left:32px;bottom:30px;width:440px}h1{margin:0;font:400 88px/.95 var(--font-head);letter-spacing:-.05em;color:var(--text)}p{margin:14px 0 0;font:400 14px/1.4 var(--font-body);color:var(--muted)}
+</style></head><body>
+<!-- Blocks: surface field 480x288, mark-lavender / mark-periwinkle / mark-indigo cut as the mark's own bars.
+     Arrangement: the two plates and the crossing diagonals of the logo, bleeding off top and bottom.
+     Pattern: checkbox tiles (radius r-check), some ticked with accent, because the product is a grid of days.
+     Scales: 48 = touch as the unit, 16 = s6 as tile and gap, r-check on tiles. -->
+<svg viewBox="0 0 960 288" aria-hidden="true"><rect class="surf" x="480" width="480" height="288"/>
+<polygon class="lav" points="480,0 576,0 672,96 672,192"/><polygon class="ind" points="672,96 864,288 768,288 672,192"/>
+<polygon class="peri" points="768,0 864,0 576,288 480,288"/>
+<g id="t"></g></svg>
+<div class="t"><h1>xyz.log</h1><p>Attività, abitudini e bad habit, scritti nelle tue note.</p></div>
+<script>let h="";const on=new Set([1,4,5,8,10,13,14]);for(let i=0;i<16;i++){const x=864+(i%2)*32,y=16+Math.floor(i/2)*32;if(y>250)continue;h+=`<rect class="tile ${on.has(i)?"lav":"acc"}" x="${x+16}" y="${y}" width="16" height="16"/>`}t.innerHTML=h</script>
+</body></html>

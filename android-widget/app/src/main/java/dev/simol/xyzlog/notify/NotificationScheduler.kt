@@ -7,7 +7,7 @@ import android.content.Intent
 import dev.simol.xyzlog.data.MarkdownParser
 import dev.simol.xyzlog.data.Prefs
 import dev.simol.xyzlog.data.Reminder
-import dev.simol.xyzlog.data.VaultRepository
+import dev.simol.xyzlog.data.TrackerStore
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -26,9 +26,8 @@ object NotificationScheduler {
             cancel(context)
             return
         }
-        val repo = VaultRepository(context)
-        if (!repo.isConfigured()) return
-        val data = runCatching { repo.readData() }.getOrNull() ?: return
+        if (prefs.treeUri == null) return
+        val data = TrackerStore.data(context)
         val reminders = MarkdownParser.collectReminders(data)
         val now = LocalDateTime.now()
         val next = reminders.mapNotNull { nextTrigger(it, now) }.minOrNull() ?: return

@@ -34,8 +34,8 @@ import { Priority } from "../src/types";
 test("parseHabits reads fields, goal, countable, cadence and reminders", () => {
 	const md = `---
 habits:
-  - id: lamictal
-    name: Lamictal
+  - id: vitamins
+    name: Vitamins
     goal: 2
     reminders: ["09:00", "21:00"]
   - id: pushup
@@ -50,7 +50,7 @@ habits:
 	const habits = parseHabits(md);
 	assert.equal(habits.length, 3);
 	const lam = habits[0];
-	assert.equal(lam.id, "lamictal");
+	assert.equal(lam.id, "vitamins");
 	assert.equal(lam.goal, 2);
 	assert.deepEqual(lam.reminders, ["09:00", "21:00"]);
 	assert.equal(habits[1].countable, true);
@@ -66,11 +66,11 @@ test("parseTimeList and normalizeTime normalize times", () => {
 });
 
 test("parseTodoLine extracts date, time, priority and clean text", () => {
-	const t = parseTodoLine("- [ ] Dentist 🔼 📅 2026-10-25 ⏰ 15:30", 0)!;
+	const t = parseTodoLine("- [ ] Dentist ⏫ 📅 2026-10-25 ⏰ 15:30", 0)!;
 	assert.equal(t.text, "Dentist");
 	assert.equal(t.due, "2026-10-25");
 	assert.equal(t.time, "15:30");
-	assert.equal(t.priority, Priority.Medium);
+	assert.equal(t.priority, Priority.High);
 	assert.equal(t.done, false);
 });
 
@@ -93,12 +93,12 @@ test("toggleTodoLine completes and reopens", () => {
 
 test("toggleLog adds and removes, parseLog counts duplicates", () => {
 	let log = "# Habit history\n";
-	log = toggleLog(log, "2026-10-22", "lamictal");
-	log = toggleLog(log, "2026-10-22", "lamictal"); // second toggle removes it
-	assert.doesNotMatch(log, /lamictal/);
-	let log2 = "# h\n- [x] 2026-10-22 lamictal\n- [x] 2026-10-22 lamictal\n";
+	log = toggleLog(log, "2026-10-22", "vitamins");
+	log = toggleLog(log, "2026-10-22", "vitamins"); // second toggle removes it
+	assert.doesNotMatch(log, /vitamins/);
+	let log2 = "# h\n- [x] 2026-10-22 vitamins\n- [x] 2026-10-22 vitamins\n";
 	const parsed = parseLog(log2);
-	assert.equal(parsed.get("lamictal")!.get("2026-10-22"), 2);
+	assert.equal(parsed.get("vitamins")!.get("2026-10-22"), 2);
 });
 
 test("streak respects goal (2 completions per day) and cadence", () => {
@@ -193,10 +193,10 @@ habits:
     name: Meditation
     icon: lucide-flower
   - id: lam
-    name: Lamictal
+    name: Vitamins
     icon: lucide-pill
   - id: min
-    name: Minoxidil
+    name: Magnesium
     icon: lucide-pill
   - id: read
     name: Reading
@@ -236,7 +236,7 @@ test("reorderHabitsInFrontmatter rewrites habit order (and keeps unnamed ones)",
 	const md = reorderHabitsInFrontmatter(CAT_MD, ["read", "lam", "min"]);
 	assert.deepEqual(parseHabits(md).map((h) => h.id), ["read", "lam", "min", "med"]);
 	// fields survive the move intact
-	assert.equal(parseHabits(md).find((h) => h.id === "lam")?.name, "Lamictal");
+	assert.equal(parseHabits(md).find((h) => h.id === "lam")?.name, "Vitamins");
 });
 
 /* ---------- bad habits ---------- */
@@ -323,4 +323,12 @@ test("logicalToday rolls the day over at a custom end-of-day time", () => {
 	assert.equal(logicalToday(0, new Date(2026, 6, 2, 1, 30)), "2026-07-02");
 	// rolls across a month boundary too
 	assert.equal(logicalToday(endMin, new Date(2026, 7, 1, 2, 0)), "2026-07-31");
+});
+
+test("log lines annotated by another plugin still count, and can be taken back", () => {
+	const log = "- [x] 2026-08-21 musica ✅ 2026-12-25 🆔 my3iy3rx\n- [x] 2026-12-14 17:55 cigarettes ✅ 2026-12-25 🆔 my3ixixp\n- [x] 2026-08-21 two words\n";
+	const parsed = parseLog(log);
+	assert.deepEqual([...parsed.keys()], ["musica", "cigarettes"]);
+	assert.equal(parseLastEvents(log).get("cigarettes"), "2026-12-14T17:55");
+	assert.equal(parseLog(toggleLog(log, "2026-08-21", "musica")).get("musica"), undefined);
 });

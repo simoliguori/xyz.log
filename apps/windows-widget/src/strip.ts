@@ -1,3 +1,7 @@
+import { motionKind } from "./motion";
+import { motionIcon, playMotion } from "./motionicon";
+import { installPress } from "./press";
+import { playBad, playBadUndo } from "./sfx";
 import {
 	appendEvent,
 	countToday,
@@ -14,7 +18,7 @@ import {
 import { createBackend, type Backend } from "./backend";
 import { clear, el } from "./dom";
 import { iconHtml } from "./icons";
-import type { AppConfig } from "./layout";
+import { NEUTRAL_ACCENT, type AppConfig } from "./layout";
 
 /**
  * The docked "bad habits" strip: a thin always-on panel that sits under the main
@@ -31,6 +35,9 @@ class Strip {
 	private config!: AppConfig;
 	private root: HTMLElement;
 	private logText = "";
+	private writing: Promise<void> = Promise.resolve();
+	/** the icon that lights up in the next redraw */
+	private flash: { id: string; cls: string } | null = null;
 	private bad: Habit[] = [];
 	private log: HabitLog = new Map();
 	private lastEvent = new Map<string, string>();
@@ -64,7 +71,7 @@ class Strip {
 
 	private applyTheme(): void {
 		const r = document.documentElement;
-		r.style.setProperty("--xl-accent", this.config.accent);
+		r.style.setProperty("--xl-accent", this.config.accentSource === "neutral" ? NEUTRAL_ACCENT : this.config.accent);
 		r.style.setProperty("--xl-opacity", String(this.config.opacity / 100));
 		document.documentElement.lang = this.config.lang;
 	}
@@ -74,17 +81,31 @@ class Strip {
 		return logicalToday(dayEndMinutes(this.config.dayEnd));
 	}
 
-	private async bump(id: string, delta: 1 | -1): Promise<void> {
+	private bump(id: string, delta: 1 | -1): void {
 		const today = this.today();
 		const next =
 			delta > 0
 				? appendEvent(this.logText, today, id, nowHHMM())
 				: removeLastEvent(this.logText, today, id);
 		if (next === this.logText) return;
-		this.logText = next;
-		await this.backend.writeFile("log", next);
-		this.log = parseLog(next);
-		this.lastEvent = parseLastEvents(next);
+		// at once, as in the main window: the file follows
+		if (delta > 0) playBad();
+		else playBadUndo();
+		playMotion(id, delta);
+		this.flash = { id, cls: delta > 0 ? " is-flash-add" : " is-flash-remove" };
+		const base = this.logText;
+		this.show(next);
+		this.writing = this.writing.then(async () => {
+			const saved = await this.backend.writeFile("log", next, base);
+			// another tap may have come meanwhile: it is written next, on top of this one
+			if (this.logText === next && saved !== next) this.show(saved);
+		}).catch(() => this.reload());
+	}
+
+	private show(log: string): void {
+		this.logText = log;
+		this.log = parseLog(log);
+		this.lastEvent = parseLastEvents(log);
 		this.render();
 	}
 
@@ -112,20 +133,24 @@ class Strip {
 		const row = el("div", { cls: "xl-bhstrip-row" });
 		for (const h of this.bad) {
 			const count = countToday(this.log, h.id, today);
-			const over = h.limit > 0 && count > h.limit;
+			const over = h.limit > 0 && count >= h.limit;
 
+			const flash = this.flash?.id === h.id ? this.flash.cls : "";
+			const kind = motionKind(h.icon, h.emoji);
 			const glyph = h.icon ? iconHtml(h.icon, 18) : null;
-			const icon = glyph
-				? el("span", { cls: "xl-bhstrip-ico", html: glyph })
-				: el("span", { cls: "xl-bhstrip-ico", text: h.emoji || h.name.slice(0, 1) });
+			const icon = kind
+				? el("span", { cls: "xl-bhstrip-ico is-motion" }, [motionIcon(h.id, kind, count, 24)])
+				: glyph
+				? el("span", { cls: `xl-bhstrip-ico${flash}`, html: glyph })
+				: el("span", { cls: `xl-bhstrip-ico${flash}` }, [el("span", { text: h.emoji || h.name.slice(0, 1) })]);
 
 			const timer = el("span", { cls: "xl-bhstrip-timer", text: sinceLabel(lastEventTs(this.lastEvent, h.id)) });
 			this.timers.set(h.id, timer);
 
 			const minus = el("button", { cls: "xl-bhstrip-btn", text: "−", attr: { title: "−1", "aria-label": `${h.name} minus one` } });
-			minus.addEventListener("click", () => void this.bump(h.id, -1));
+			minus.addEventListener("click", (e) => { e.stopPropagation(); this.bump(h.id, -1); });
 			const plus = el("button", { cls: "xl-bhstrip-btn xl-bhstrip-btn-plus", text: "+", attr: { title: "+1", "aria-label": `${h.name} plus one` } });
-			plus.addEventListener("click", () => void this.bump(h.id, 1));
+			plus.addEventListener("click", (e) => { e.stopPropagation(); this.bump(h.id, 1); });
 
 			const cell = el("div", { cls: `xl-bhstrip-cell${over ? " is-over" : ""}` }, [
 				el("div", { cls: "xl-bhstrip-head" }, [icon, el("span", { cls: "xl-bhstrip-name", text: h.name })]),
@@ -136,9 +161,13 @@ class Strip {
 					plus,
 				]),
 			]);
+			// anywhere on it: one more; right button: one back (as the chips in the main window)
+			cell.addEventListener("click", () => this.bump(h.id, 1));
+			cell.addEventListener("contextmenu", (e) => { e.preventDefault(); this.bump(h.id, -1); });
 			row.appendChild(cell);
 		}
 		this.root.appendChild(row);
+		this.flash = null;
 	}
 
 	/** refresh just the timer labels — no DOM rebuild, so it's cheap at 1 Hz */
@@ -209,4 +238,5 @@ function sinceLabel(ts: string | null): string {
 }
 
 const root = document.getElementById("strip");
+installPress();
 if (root) void new Strip(root).init();

@@ -7,5 +7,7 @@
     android:targetCellHeight="2"
     android:resizeMode="horizontal|vertical"
     android:initialLayout="@layout/widget_bad"
+    android:configure="dev.simol.xyzlog.widget.WidgetSettingsActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen" />

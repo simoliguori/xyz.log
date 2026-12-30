@@ -21,8 +21,7 @@ export const GROUP_LABEL: Record<TodoGroupId, { en: string; it: string }> = {
 export const PRIORITY_LABEL: Record<Priority, { en: string; it: string }> = {
 	[Priority.Highest]: { en: "highest", it: "massima" },
 	[Priority.High]: { en: "high", it: "alta" },
-	[Priority.Medium]: { en: "medium", it: "media" },
-	[Priority.None]: { en: "normal", it: "normale" },
+	[Priority.None]: { en: "none", it: "nessuna" },
 	[Priority.Low]: { en: "low", it: "bassa" },
 	[Priority.Lowest]: { en: "lowest", it: "minima" },
 };

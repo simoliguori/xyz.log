@@ -1,3 +1,4 @@
+import { attachPager, turnPage, type PagerHost } from "./pager";
 import {
 	addHabitToFrontmatter,
 	appendEvent,
@@ -7,8 +8,11 @@ import {
 	dayEndMinutes,
 	lastEventTs,
 	logicalToday,
+	isLogOf,
 	logLine,
 	parseBadHabits,
+	type OverduePlace,
+	orderPins,
 	parseCategories,
 	parseHabits,
 	parseLastEvents,
@@ -22,29 +26,44 @@ import {
 	serializeTimeList,
 	serializeTodo,
 	setCategoryIconInFrontmatter,
+	deleteCategoryInFrontmatter,
+	habitCategories,
 	setCategoryNameInFrontmatter,
+	setDescription,
 	setHabitFieldsInFrontmatter,
 	slugifyHabitId,
 	todayISO,
 	toggleLog,
-	toggleTodoLine,
+	toggleTodoBlock,
+	removeTodoBlock,
+	moveTodoBlock,
+	liftTodoBlock,
+	addSubtasks,
+	withSubtasks,
 	Todo,
 	TrackerData,
 	updateTodoLine,
+	type ImportedTask,
+	parseTickTick,
+	TICKTICK_HELP,
+	tickTickGuide,
+	tasksToMarkdown,
 } from "@xyzlog/core";
-import { createBackend, type Backend, type FileKey, type VaultFiles } from "./backend";
+import { createBackend, VIEW, type Backend, type FileKey, type VaultFiles } from "./backend";
 import { dateField, datePlaceholder, timeButton, DATE_FORMATS } from "./datefmt";
 import { clear, el } from "./dom";
-import { openContextMenu } from "./ctxmenu";
+import { motionKind } from "./motion";
+import { motionIcon, playMotion } from "./motionicon";
+import { closeContextMenu, openContextMenu } from "./ctxmenu";
+import { closePicker } from "./pickers";
+import { buzz, installPress } from "./press";
 import { playBad, playBadUndo } from "./sfx";
-import { NF_ICONS } from "./nficons";
-import { iconHtml } from "./icons";
-import { IMPORT_INFO, type ImportService, parseImport, tasksToMarkdown } from "./import";
+import { iconForName, NF_ICONS } from "./nficons";
+import { iconHtml, NO_ICON } from "./icons";
 import { NF, PRIO_PICK } from "./nf";
-import { reorderTodoFile, insertTodoLine } from "./reorder";
-import { sortComparator, type TodoSort } from "./sort";
+import type { TodoSort } from "./sort";
 import { NOTIF_SOUNDS, playNotifSound } from "./sounds";
-import { COLS, MAX_H, newTile, Tile, TILE_META, TileType, uid, type AppConfig, type TabLayout } from "./layout";
+import { COLS, MAX_H, NEUTRAL_ACCENT, newTile, Tile, TILE_META, TileType, uid, type AppConfig, type TabLayout } from "./layout";
 import { renderTileBody, extractMedia, isImagePath, mediaEmbed, type RenderCtx, type Store } from "./render";
 
 /** "HH:mm" for the current local time (bad-habit events carry a time). */
@@ -134,26 +153,103 @@ class App {
 	private intro = true;
 	private docked = false;
 	private logoOnly = true;
-	private slideDir = 0;
 	private brand: HTMLElement | null = null;
 	private obsAccent: string | null = null;
 	private winAccent: string | null = null;
 	private expanded = new Set<string>();
 	private settingsOpen = new Set<string>();
 	private collapsedGroups = new Set<string>();
-	private editing: Todo | null = null;
-	private iconPicker: { current: string; onChoose: (icon: string) => void } | null = null;
-	private importing: ImportService | null = null;
+	private editing: { todo: Todo; nest?: "add" | "under" } | null = null;
+	private iconPicker: {
+		/** icons that are already a category's: two can't share one */
+		taken?: string[];
+		onChoose?: (icon: string) => void;
+		/** makes something new: the sheet asks for its name too */
+		onCreate?: (name: string, icon: string) => void;
+		/** what the new thing is; a category unless said otherwise */
+		makes?: "bad";
+	} | null = null;
+	private importing = false;
 	/** true while the window is held at the fixed onboarding size */
 	private onboardSized = false;
 	private root: HTMLElement;
 
 	constructor(root: HTMLElement) {
+		window.__xyzBack = () => this.goBack();
 		this.root = root;
+		// a link in a task or a note opens in the browser: the window itself has nowhere to go
+		document.addEventListener("click", (e) => {
+			const href = (e.target as Element).closest?.("a.xl-link")?.getAttribute("href") ?? "";
+			if (!/^https?:/i.test(href)) return;
+			e.preventDefault();
+			e.stopPropagation();
+			void this.backend.openUrl(href);
+		}, true);
+	}
+
+	/** The settings on their own, in the window that opens next to the widget. */
+	private async initSettings(): Promise<void> {
+		this.showSettings = true;
+		await this.refreshAccent();
+		this.backend.onConfigElsewhere((cfg) => {
+			const locked = cfg.lockView !== this.config.lockView;
+			this.config = cfg;
+			this.applyTheme();
+			if (locked) this.render();
+		});
+		this.backend.onAutostartChanged?.((on) => {
+			this.config.autostart = on;
+			this.render();
+		});
+		this.backend.onLinkStatus(() => this.onLink?.());
+		document.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" && !closePicker()) void this.backend.closeSettings();
+		});
+		this.render();
+	}
+
+	private settingsWindow(): void {
+		const down = this.root.querySelector(".xl-settings")?.scrollTop ?? 0;
+		clear(this.root);
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const head = el("div", { cls: "xl-setwin-head", attr: { "data-tauri-drag-region": "" } }, [
+			el("span", { cls: "xl-setwin-title", text: T("Impostazioni", "Settings"), attr: { "data-tauri-drag-region": "" } }),
+		]);
+		const close = el("button", { cls: "xl-win-btn", text: "✕", attr: { title: T("Chiudi", "Close") } });
+		close.onclick = () => void this.backend.closeSettings();
+		head.appendChild(close);
+		const panel = this.settingsPanel();
+		this.root.append(head, panel);
+		panel.scrollTop = down;
+	}
+
+	/** What the settings' window changed. The rest of the config is this window's own. */
+	private async adoptSettings(cfg: AppConfig): Promise<void> {
+		const keys = [
+			"folder", "lang", "dateFormat", "accent", "accentSource", "syncAccent", "notifSound", "dayEnd",
+			"opacity", "taskGap", "habitGap", "lockView", "pinned", "autostart", "notifications",
+		] as const;
+		const changed = new Set<string>(keys.filter((k) => cfg[k] !== this.config[k]));
+		if (!changed.size) return;
+		for (const k of changed) (this.config as unknown as Record<string, unknown>)[k] = cfg[k as keyof AppConfig];
+		if (changed.has("accentSource") || changed.has("folder")) await this.refreshAccent();
+		this.applyTheme();
+		if (changed.has("folder") && cfg.folder) await this.loadData();
+		if (changed.has("notifications")) void this.backend.syncReminders(cfg.notifications ? collectReminders(this.data) : []);
+		if (changed.has("lockView")) this.hideBar();
+		if (["folder", "lang", "dateFormat", "dayEnd", "lockView"].some((k) => changed.has(k))) this.render();
+	}
+
+	private async openSettings(): Promise<void> {
+		if (this.backend.platform !== "android" && (await this.backend.openSettings())) return;
+		this.showSettings = true;
+		this.render();
 	}
 
 	async init(): Promise<void> {
 		this.config = await this.backend.getConfig();
+		if (VIEW === "settings") return this.initSettings();
+		this.collapsedGroups = new Set(this.config.collapsed);
 		// the first view was renamed Today → Overview; migrate an existing config once
 		let tabsMigrated = false;
 		for (const t of this.config.tabs) {
@@ -187,6 +283,29 @@ class App {
 		document.body.classList.toggle("xl-android", this.backend.platform === "android");
 		this.setupAutoHide();
 		this.backend.onFilesChanged(() => void this.onExternalChange());
+		this.backend.onConfigChanged?.(() => void this.adoptOrder());
+		this.backend.onOpenPage?.((name) => {
+			const i = name === "habits" ? 1 : 0;
+			// at the start there is nothing to turn yet
+			if (!this.docked) return void (this.activeTab = i);
+			if (this.showSettings || this.editing) {
+				this.showSettings = false;
+				this.editing = null;
+				this.render();
+			}
+			if (this.config.folder) turnPage(this.body, i, this.pages);
+		});
+		this.backend.onConfigElsewhere((cfg) => void this.adoptSettings(cfg));
+		this.backend.onOpenImport(() => {
+			this.importing = true;
+			this.render();
+		});
+		this.backend.onAutostartChanged?.((on) => {
+			this.config.autostart = on;
+			if (this.showSettings) this.render();
+		});
+		this.backend.onLinkStatus(() => this.showSettings && this.onLink?.());
+		if (this.backend.platform === "android") this.setupSyncKey();
 		this.backend.onReminderFired(() => playNotifSound(this.config.notifSound));
 		// the docked strip (a separate window) can ask us to open the manager popup
 		// over the main widget, or quick-add a bad habit it typed in its hover bar
@@ -212,14 +331,36 @@ class App {
 		}
 	}
 
+	/** Phone, away from the PC: a key that has Obsidian Sync catch up. With the PC on the same
+	    network the two talk directly, and there is nothing to press. */
+	private setupSyncKey(): void {
+		const key = el("button", { cls: "xl-synckey", html: `${iconHtml("lucide-refresh-cw", 17) ?? ""}<span>Sync</span>` });
+		key.onclick = () => void this.backend.obsidianSync();
+		document.body.appendChild(key);
+		let wait = 0;
+		const show = (on: boolean) => document.body.classList.toggle("xl-away", on);
+		const look = async () => {
+			const s = await this.backend.linkStatus();
+			window.clearTimeout(wait);
+			wait = 0;
+			if (s?.state === "connected") return show(false);
+			// at the start, and coming back to the app, the PC takes a moment to be found
+			wait = window.setTimeout(() => void this.backend.linkStatus().then((n) => show(!!this.config.folder && n?.state !== "connected")), 5000);
+		};
+		this.backend.onLinkStatus(() => void look());
+		document.addEventListener("visibilitychange", () => document.hidden || void look());
+		void look();
+	}
+
 	private ensureBrand(): void {
 		if (this.brand) return;
 		this.brand = el("div", { cls: "xl-brand", html: LOGO_SVG });
 		document.body.appendChild(this.brand);
 	}
 
-	/** The top bar (logo + tabs + buttons) disappears when the cursor isn't
-	   vicino al bordo superiore, e ricompare passandoci sopra. */
+	/** The top bar (logo + tabs + buttons) comes up when the cursor rests at the top edge, and
+	   stays a while. Not over a key: there the cursor is after the key, which the bar would cover.
+	   With the view pinned it never does. */
 	private setupAutoHide(): void {
 		// touch (Android): there's no cursor to hover the top edge, so the bar stays
 		// put — the CSS keeps it in the normal flow instead of hover-revealing it.
@@ -227,12 +368,51 @@ class App {
 			document.body.classList.add("xl-reveal");
 			return;
 		}
+		const OPENS_AFTER = 700;
+		const STAYS = 5000;
+		const body = document.body.classList;
+		let entering = 0;
+		let leaving = 0;
+		let opened = 0;
+		const hover = (on: boolean) => {
+			window.clearTimeout(entering);
+			window.clearTimeout(leaving);
+			entering = leaving = 0;
+			if (on) opened = Date.now();
+			body.toggle("xl-reveal", on);
+			// the glass behind the panes comes and goes with the bar; otherwise they float
+			body.toggle("xl-chrome", on);
+		};
+		this.hideBar = () => hover(false);
+		const onKey = () => !!document.querySelector(":is(button, input, select, a, .xl-day):hover");
+		const leave = () => {
+			if (!leaving) leaving = window.setTimeout(() => hover(false), Math.max(350, opened + STAYS - Date.now()));
+		};
+		const stopEntering = () => {
+			window.clearTimeout(entering);
+			entering = 0;
+		};
 		window.addEventListener("mousemove", (e) => {
-			document.body.classList.toggle("xl-reveal", e.clientY < 46);
+			this.dragging = false;
+			body.add("xl-mouse");
+			if (body.contains("xl-chrome")) {
+				if (e.clientY >= 46) return leave();
+				window.clearTimeout(leaving);
+				leaving = 0;
+			} else if (e.clientY >= 38 || onKey() || this.config.lockView || e.buttons) stopEntering();
+			else entering ||= window.setTimeout(() => (onKey() ? stopEntering() : hover(true)), OPENS_AFTER);
 		});
-		// stays visible for a moment on launch, then hides
-		document.body.classList.add("xl-reveal");
-		window.setTimeout(() => document.body.classList.remove("xl-reveal"), 2600);
+		window.addEventListener("pointerdown", stopEntering);
+		document.documentElement.addEventListener("mouseleave", () => {
+			stopEntering();
+			body.remove("xl-mouse");
+			// while the window is being moved the page gets no mouse events at all
+			if (!this.dragging && body.contains("xl-chrome")) leave();
+		});
+		if (this.config.lockView) return;
+		// stays visible for a moment on launch, then hides (unless the mouse is on it)
+		body.add("xl-reveal");
+		window.setTimeout(() => body.contains("xl-chrome") || body.remove("xl-reveal"), 2600);
 	}
 
 	/** The inline boot splash (index.html) has been showing the logo motion-graphic
@@ -265,7 +445,7 @@ class App {
 			// it invisible) so we can measure the true target and it never ghosts at
 			// the destination during the flight.
 			brand.style.transition = "none";
-			brand.style.opacity = "0";
+			brand.style.opacity = "0.001"; // not 0: it must be drawn already when its turn comes
 			void brand.offsetWidth; // reflow
 			const from = logo.getBoundingClientRect();
 			const to = brand.getBoundingClientRect();
@@ -291,9 +471,12 @@ class App {
 			const handOff = () => {
 				if (done) return;
 				done = true;
-				brand.style.transition = ""; // back under CSS control
-				brand.style.opacity = ""; // visible, docked
+				// both in one frame: fading the docked mark in left a moment with neither
+				brand.style.opacity = "1";
 				boot.remove();
+				void brand.offsetWidth; // settle first, so no transition starts from here
+				brand.style.opacity = "";
+				brand.style.transition = ""; // back under CSS control
 			};
 			flight.addEventListener("finish", handOff, { once: true });
 			window.setTimeout(handOff, 900); // safety net
@@ -302,6 +485,8 @@ class App {
 
 	private async loadData(): Promise<void> {
 		this.files = await this.backend.readFiles();
+		this.bases = { ...this.files };
+		this.vaultLost = !!this.config.folder && !(await this.backend.vaultReachable());
 		this.parse();
 		void this.backend.syncReminders(collectReminders(this.data));
 	}
@@ -324,6 +509,7 @@ class App {
 
 	/** effective accent, following the chosen source (falls back to the custom color) */
 	private effectiveAccent(): string {
+		if (this.config.accentSource === "neutral") return NEUTRAL_ACCENT;
 		if (this.config.accentSource === "obsidian") return this.obsAccent ?? this.config.accent;
 		if (this.config.accentSource === "windows") return this.winAccent ?? this.config.accent;
 		return this.config.accent;
@@ -337,12 +523,21 @@ class App {
 			this.winAccent = await this.backend.windowsAccent();
 		}
 		this.applyTheme();
+		// the phone's widgets follow the app: tell them when the colour turns out different
+		if (this.backend.platform === "android" && this.config.accentShown !== this.shownAccent()) this.saveConfig();
+	}
+
+	/** the accent for the phone's widgets, which draw "neutral" ("") in their own way */
+	private shownAccent(): string {
+		return this.config.accentSource === "neutral" ? "" : this.effectiveAccent();
 	}
 
 	private applyTheme(): void {
 		const r = document.documentElement;
 		r.style.setProperty("--xl-accent", this.effectiveAccent());
 		r.style.setProperty("--xl-opacity", String(this.config.opacity / 100));
+		r.style.setProperty("--task-gap", `${this.config.taskGap}px`);
+		r.style.setProperty("--habit-gap", `${this.config.habitGap}px`);
 		document.documentElement.lang = this.config.lang;
 	}
 
@@ -350,9 +545,18 @@ class App {
 
 	/** Pending vault writes, coalesced per file to the latest content. */
 	private writeQueue: Partial<Record<FileKey, string>> = {};
+	/** What each file held on disk when we last read or wrote it: the common ground for
+	    merging our edit with one made elsewhere meanwhile. */
+	private bases: VaultFiles = { habits: "", log: "", todo: "" };
 	/** True while flushWrites is draining the queue (one write in flight). */
 	private writing = false;
+	/** The vault changed while we were writing: look again when done. */
+	private recheck = false;
+	/** The linked folder can't be found any more. */
+	private vaultLost = false;
 	private syncTimer = 0;
+	/** the window is being moved by its top bar */
+	private dragging = false;
 
 	private async mutate(which: FileKey, content: string): Promise<void> {
 		// Optimistic: apply the edit in memory and repaint NOW, so the tap registers
@@ -378,7 +582,19 @@ class App {
 				const batch = this.writeQueue;
 				this.writeQueue = {};
 				for (const key of Object.keys(batch) as FileKey[]) {
-					await this.backend.writeFile(key, batch[key]!);
+					const content = batch[key]!;
+					const onDisk = await this.backend.writeFile(key, content, this.bases[key]);
+					if (this.writeQueue[key] !== undefined) {
+						// another edit, made from `content`, is already waiting
+						this.bases[key] = content;
+						continue;
+					}
+					this.bases[key] = onDisk;
+					if (onDisk === this.files[key]) continue;
+					// it was merged with a change from elsewhere: show that one too
+					this.files[key] = onDisk;
+					this.parse();
+					this.render();
 				}
 			}
 		} catch (e) {
@@ -388,6 +604,7 @@ class App {
 			this.writing = false;
 			this.setSyncing(false, failed);
 			if (failed) await this.reload(); // pull disk truth back into the UI
+			else if (this.recheck) void this.onExternalChange();
 		}
 	}
 
@@ -412,11 +629,19 @@ class App {
 	   our own writes are still in flight — then memory is ahead of disk and reading
 	   it back would revert the optimistic update. */
 	private async onExternalChange(): Promise<void> {
-		if (this.writing || Object.keys(this.writeQueue).length > 0) return;
+		const busy = () => this.writing || Object.keys(this.writeQueue).length > 0;
+		this.recheck = busy();
+		if (this.recheck) return;
 		const fresh = await this.backend.readFiles();
+		const lost = !!this.config.folder && !(await this.backend.vaultReachable());
+		// an edit made while we were reading is newer than what we read
+		this.recheck = busy();
+		if (this.recheck) return;
 		const keys: FileKey[] = ["habits", "log", "todo"];
-		if (!keys.some((k) => fresh[k] !== this.files[k])) return; // our own echo
+		if (lost === this.vaultLost && !keys.some((k) => fresh[k] !== this.files[k])) return; // our own echo
+		this.vaultLost = lost;
 		this.files = fresh;
+		this.bases = { ...fresh };
 		this.parse();
 		void this.backend.syncReminders(collectReminders(this.data));
 		this.render();
@@ -427,33 +652,24 @@ class App {
 		incrementHabit: (id, date) => void this.mutate("log", appendLine(this.files.log, logLine(date, id))),
 		decrementHabit: (id, date) => {
 			const lines = this.files.log.split(/\r?\n/);
-			const idx = lines.findIndex((l) => l.trim() === logLine(date, id));
+			const idx = lines.findIndex((l) => isLogOf(l, date, id));
 			if (idx >= 0) {
 				lines.splice(idx, 1);
 				void this.mutate("log", lines.join("\n"));
 			}
 		},
+		clearHabit: (id, date) => {
+			void this.mutate("log", this.files.log.split(/\r?\n/).filter((l) => !isLogOf(l, date, id)).join("\n"));
+		},
 		toggleTodo: (todo) =>
-			void this.mutate("todo", replaceLine(this.files.todo, todo.raw, (l) => toggleTodoLine(l, todayISO()))),
-		deleteTodo: (todo) => void this.mutate("todo", replaceLine(this.files.todo, todo.raw, () => null)),
+			void this.mutate("todo", toggleTodoBlock(this.files.todo, todo.raw, todayISO())),
+		deleteTodo: (todo) => void this.mutate("todo", removeTodoBlock(this.files.todo, todo.raw)),
+		liftTodo: (todo) => void this.mutate("todo", liftTodoBlock(this.files.todo, todo.raw)),
 		updateTodo: (todo, fields) =>
 			void this.mutate("todo", replaceLine(this.files.todo, todo.raw, () => updateTodoLine(todo, fields))),
-		addTodo: (text, prio, due, time) =>
-			void this.mutate("todo", appendLine(this.files.todo, serializeTodo(text, prio, due, time))),
-		addTodoSorted: (text, prio, due, time, sort) => {
-			const line = serializeTodo(text, prio, due, time);
-			const open = this.data.todos.filter((t) => !t.done && !t.source);
-			const maxLine = open.reduce((m, t) => Math.max(m, t.lineNo), 0);
-			const fake = { lineNo: maxLine + 1, priority: prio, due } as unknown as Todo;
-			const cmp = sortComparator(sort);
-			const target = [...open].sort((a, b) => a.lineNo - b.lineNo).find((t) => cmp(fake, t) < 0);
-			void this.mutate("todo", insertTodoLine(this.files.todo, line, target ? target.lineNo : null));
-		},
-		reorderTodos: (orderedLineNos) => {
-			const open = this.data.todos.filter((t) => !t.done && !t.source);
-			const movable = open.map((t) => t.lineNo).sort((a, b) => a - b);
-			void this.mutate("todo", reorderTodoFile(this.files.todo, movable, orderedLineNos));
-		},
+		orderPins: (lines) => void this.mutate("todo", orderPins(this.files.todo, lines)),
+		addTodo: (text, prio, due, time, pinned) =>
+			void this.mutate("todo", appendLine(this.files.todo, serializeTodo(text, prio, due, time, pinned))),
 		addHabit: (name, icon) => {
 			const existing = parseHabits(this.files.habits);
 			const base = slugifyHabitId(name);
@@ -475,7 +691,8 @@ class App {
 			let id = base;
 			let n = 2;
 			while (existing.some((h) => h.id === id)) id = `${base}-${n++}`;
-			void this.mutate("habits", addHabitToFrontmatter(this.files.habits, { id, name, icon }, "badhabits"));
+			// one typed by name alone (the strip's quick add) gets the icon that suits it
+			void this.mutate("habits", addHabitToFrontmatter(this.files.habits, { id, name, icon: icon ?? iconForName(name, NF_ICONS) ?? undefined }, "badhabits"));
 		},
 		deleteBadHabit: (id) => void this.mutate("habits", removeHabitFromFrontmatter(this.files.habits, id, "badhabits")),
 		setBadHabitFields: (id, fields) =>
@@ -492,11 +709,14 @@ class App {
 			if (delta > 0) playBad();
 			else playBadUndo();
 			this.flash = { id, kind: delta > 0 ? "add" : "remove" };
+			playMotion(id, delta);
+			buzz(12);
 			void this.mutate("log", next);
 		},
 		toggleBadStrip: () => void this.toggleBadStrip(),
 		setCategoryName: (icon, name) => void this.mutate("habits", setCategoryNameInFrontmatter(this.files.habits, icon, name)),
 		setCategoryIcon: (oldIcon, newIcon) => void this.mutate("habits", setCategoryIconInFrontmatter(this.files.habits, oldIcon, newIcon)),
+		deleteCategory: (icon) => void this.mutate("habits", deleteCategoryInFrontmatter(this.files.habits, icon)),
 		reorderHabits: (orderedIds) => void this.mutate("habits", reorderHabitsInFrontmatter(this.files.habits, orderedIds)),
 	};
 
@@ -505,32 +725,76 @@ class App {
 		return logicalToday(dayEndMinutes(this.config.dayEnd));
 	}
 
+	/** the day chosen in the habits, while it isn't today */
+	private habitDay: string | null = null;
+	private habitDayUntil = 0;
+	private habitDayTimer = 0;
+
+	private shownHabitDay(): string {
+		const today = this.habitToday();
+		if (this.habitDay && (this.habitDay >= today || Date.now() > this.habitDayUntil)) this.habitDay = null;
+		return this.habitDay ?? today;
+	}
+
+	/** An earlier day goes back to today by itself, five minutes after the last touch: an app
+	    that is always open must not have tomorrow's ticks land on yesterday. */
+	private keepHabitDay(): void {
+		if (!this.habitDay) return;
+		const FOR = 5 * 60_000;
+		this.habitDayUntil = Date.now() + FOR;
+		window.clearTimeout(this.habitDayTimer);
+		this.habitDayTimer = window.setTimeout(() => this.render(), FOR + 50);
+	}
+
 	private ctx(): RenderCtx {
 		return {
 			data: this.data,
 			today: todayISO(),
 			habitToday: this.habitToday(),
+			habitDay: this.shownHabitDay(),
+			setHabitDay: (day) => {
+				this.habitDay = day;
+				this.keepHabitDay();
+				this.render();
+			},
 			lang: this.config.lang,
 			dateFormat: this.config.dateFormat,
 			sort: this.config.todoSort,
-			draggable: this.config.todoDraggable,
-			overdueTop: this.config.overdueTop,
+			overduePlace: this.overduePlace(),
+			overdueNewest: this.config.overdueNewest,
 			badStripShown: this.config.badStrip.show,
 			setTodoSort: (s) => this.setTodoSort(s),
-			setTodoDraggable: (on) => this.setTodoDraggable(on),
-			setOverdueTop: (on) => this.setOverdueTop(on),
+			setOverduePlace: (place) => this.setOverduePlace(place),
+			setOverdueNewest: (on) => this.setOverdueNewest(on),
 			store: this.store,
 			expanded: this.expanded,
 			settingsOpen: this.settingsOpen,
 			collapsedGroups: this.collapsedGroups,
+			setCollapsed: (key, closed) => {
+				if (closed) this.collapsedGroups.add(key);
+				else this.collapsedGroups.delete(key);
+				this.config.collapsed = [...this.collapsedGroups];
+				this.saveConfig();
+			},
+			order: () => ({ sort: this.config.todoSort, overduePlace: this.overduePlace(), overdueNewest: this.config.overdueNewest }),
 			heatmapWeeks: 52,
 			rerender: () => this.render(),
-			editTodo: (todo) => {
-				this.editing = todo;
+			editTodo: (todo, nest) => {
+				this.editing = { todo, nest };
 				this.render();
 			},
 			pickIcon: (current, onChoose) => {
-				this.iconPicker = { current, onChoose };
+				this.iconPicker = { taken: habitCategories(this.data).map((c) => c.icon).filter((i) => i !== current), onChoose };
+				this.render();
+			},
+			newCategory: (done) => {
+				this.iconPicker = {
+					taken: habitCategories(this.data).map((c) => c.icon),
+					onCreate: (name, icon) => {
+						void this.mutate("habits", setCategoryNameInFrontmatter(this.files.habits, icon, name));
+						done(icon);
+					},
+				};
 				this.render();
 			},
 			openNote: (source) => void this.backend.openNote(source),
@@ -544,18 +808,40 @@ class App {
 	}
 
 	private saveConfig(): void {
+		this.config.accentShown = this.shownAccent();
 		void this.backend.setConfig(this.config);
+	}
+
+	/** The order of the tasks may have been changed from the widget. */
+	private async adoptOrder(): Promise<void> {
+		const { todoSort, overdueTop, overdueLast, overdueNewest, collapsed } = await this.backend.getConfig();
+		const c = this.config;
+		const same = [...collapsed].sort().join() === [...this.collapsedGroups].sort().join();
+		if (same && c.todoSort === todoSort && c.overdueTop === overdueTop && c.overdueLast === overdueLast && c.overdueNewest === overdueNewest) return;
+		Object.assign(c, { todoSort, overdueTop, overdueLast, overdueNewest, collapsed });
+		this.collapsedGroups = new Set(collapsed);
+		this.render();
 	}
 
 	private setTodoSort(s: TodoSort): void {
 		this.config.todoSort = s;
 		this.saveConfig();
-		if (this.config.todoDraggable && s !== "date") this.seedTodoOrder(s);
-		else this.render();
+		this.render();
 	}
 
-	private setOverdueTop(on: boolean): void {
-		this.config.overdueTop = on;
+	private overduePlace(): OverduePlace {
+		return this.config.overdueTop ? "top" : this.config.overdueLast ? "last" : "today";
+	}
+
+	private setOverduePlace(place: OverduePlace): void {
+		this.config.overdueTop = place === "top";
+		this.config.overdueLast = place === "last";
+		this.saveConfig();
+		this.render();
+	}
+
+	private setOverdueNewest(on: boolean): void {
+		this.config.overdueNewest = on;
 		this.saveConfig();
 		this.render();
 	}
@@ -582,7 +868,7 @@ class App {
 		const wrap = el("div", { cls: "xl-ov" });
 		const top = el("div", { cls: "xl-ov-top" });
 		tiles.forEach((tile, i) => {
-			const pane = el("div", { cls: "xl-ov-pane" });
+			const pane = el("div", { cls: "xl-ov-pane", attr: { "data-tile": tile.type } });
 			pane.style.flexGrow = String(tile.fw ?? tile.w ?? 1);
 			pane.style.flexBasis = "0";
 			const body = el("div", { cls: "xl-tile-body" });
@@ -594,25 +880,21 @@ class App {
 		wrap.appendChild(top);
 
 		if (this.config.badStrip.show) {
-			// the dock sizes to the chips (content height) and sits right under the cards
-			// — no fixed-height strip, so no wasted space below the bad-habits.
+			// the dock is as tall as its chips and as wide as the cards above it: the chips that
+			// don't fit in a row go under the others
 			const dock = el("div", { cls: "xl-ov-dock" });
-			const spacer = el("div", { cls: "xl-ov-dock-spacer" });
-			spacer.style.flexGrow = String(Math.max(0, 1 - this.config.badStrip.width));
-			spacer.style.flexBasis = "0";
-			const split = this.ovDockSplitW();
 			const panel = el("div", { cls: "xl-ov-dock-panel", attr: { "data-side": this.config.badStrip.side } });
-			panel.style.flexGrow = String(this.config.badStrip.width);
-			panel.style.flexBasis = "0";
 			// grip: drag it to re-anchor the dock to the left or right side
 			const grip = el("div", { cls: "xl-ov-dock-grip", attr: { title: this.config.lang === "it" ? "Trascina per ancorare a sinistra/destra" : "Drag to anchor left/right" } });
 			this.attachDockDrag(grip, dock);
-			panel.append(grip, this.badPanel());
-			if (this.config.badStrip.side === "left") dock.append(panel, split, spacer);
-			else dock.append(spacer, split, panel);
+			// the ground behind the chips, shown with the grip: it says what the grip moves
+			const ground = el("div", { cls: "xl-ov-dock-ground" });
+			const bad = this.badPanel();
+			panel.append(grip, ground, bad);
+			this.fitDockGround(panel, bad);
+			dock.append(panel);
 			wrap.appendChild(dock);
 		}
-		this.attachSwipe(wrap);
 		return wrap;
 	}
 
@@ -620,31 +902,15 @@ class App {
 	    Bad-habits tab: each habit is a cell with its icon, name, "time since last",
 	    today's count / target, left-click (tap) = +1, right-click (long-press) = −1,
 	    a red/green flash on the icon, and a red state once the target is reached. */
-	private badPanel(showHead = false): HTMLElement {
+	private badPanel(full = false): HTMLElement {
 		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
 		const android = this.backend.platform === "android";
 		this.badTimers.clear();
 		const wrap = el("div", { cls: "xl-badpanel" });
 
-		// Desktop: no header/gear — the "Bad habits" button in the top bar opens the
-		// editor. The header (with its gear) is kept only for the mobile full view,
-		// which has no top-bar editor entry.
-		if (showHead) {
-			const head = el("div", { cls: "xl-badpanel-head" }, [
-				el("span", { cls: "xl-badpanel-title", text: "Bad habits" }),
-			]);
-			const gear = el("button", { cls: "xl-badpanel-gear", text: "⚙", attr: { title: T("Gestisci", "Manage") } });
-			gear.onclick = () => {
-				this.badManager = true;
-				this.render();
-			};
-			head.appendChild(gear);
-			wrap.appendChild(head);
-		}
-
 		const bad = this.data.badHabits;
 		if (!bad.length) {
-			wrap.appendChild(el("div", { cls: "xl-badpanel-empty", text: T("Nessun vizio — aggiungili dal tasto Bad habits in alto", "No bad habits — add them from the Bad habits button above") }));
+			wrap.appendChild(el("div", { cls: "xl-badpanel-empty" }, [el("div", { text: T("Cosa vuoi tenere d'occhio?", "What do you want to keep an eye on?") }), this.badHabitChoices()]));
 			this.flash = null;
 			return wrap;
 		}
@@ -655,10 +921,13 @@ class App {
 			const count = countToday(this.data.log, h.id, today);
 			const over = h.limit > 0 && count >= h.limit;
 			const flashCls = this.flash && this.flash.id === h.id ? (this.flash.kind === "add" ? " is-flash-add" : " is-flash-remove") : "";
+			const kind = motionKind(h.icon, h.emoji);
 			const glyph = h.icon ? iconHtml(h.icon, 20) : null;
-			const icon = glyph
+			const icon = kind
+				? el("span", { cls: `xl-bad-ico is-motion${over ? " is-over" : ""}${flashCls}` }, [motionIcon(h.id, kind, count, 26)])
+				: glyph
 				? el("span", { cls: `xl-bad-ico${over ? " is-over" : ""}${flashCls}`, html: glyph })
-				: el("span", { cls: `xl-bad-ico${over ? " is-over" : ""}${flashCls}`, text: h.emoji || h.name.slice(0, 1) });
+				: el("span", { cls: `xl-bad-ico${over ? " is-over" : ""}${flashCls}` }, [el("span", { text: h.emoji || h.name.slice(0, 1) })]);
 			const timer = el("span", { cls: "xl-bad-timer", text: sinceLabel(lastEventTs(this.data.lastEvent, h.id)) });
 			this.badTimers.set(h.id, timer);
 			const countEl = el("span", { cls: "xl-bad-count", text: h.limit > 0 ? `${count} / ${h.limit}` : String(count) });
@@ -674,22 +943,7 @@ class App {
 				countEl,
 			]);
 			if (android) {
-				let lp = 0;
-				let longFired = false;
-				cell.addEventListener("pointerdown", () => {
-					longFired = false;
-					lp = window.setTimeout(() => {
-						longFired = true;
-						this.store.bumpBad(h.id, -1);
-					}, 450);
-				});
-				const cancel = () => window.clearTimeout(lp);
-				cell.addEventListener("pointerup", () => {
-					window.clearTimeout(lp);
-					if (!longFired) this.store.bumpBad(h.id, 1);
-				});
-				cell.addEventListener("pointercancel", cancel);
-				cell.addEventListener("pointerleave", cancel);
+				this.badGestures(cell, h.id, count > 0);
 			} else {
 				cell.onclick = () => this.store.bumpBad(h.id, 1);
 				cell.oncontextmenu = (e) => {
@@ -699,9 +953,61 @@ class App {
 			}
 			grid.appendChild(cell);
 		}
+		if (full) {
+			// on the PC the "Bad habits" tab of the top bar opens it
+			const manage = el("button", { cls: "xl-badpanel-manage", text: T("Aggiungi o modifica", "Add or edit"), attr: { type: "button" } });
+			manage.onclick = () => {
+				this.badManager = true;
+				this.render();
+			};
+			grid.appendChild(manage);
+		}
 		wrap.appendChild(grid);
 		this.flash = null;
 		return wrap;
+	}
+
+	/** Touch: a tap adds one, a swipe to the left takes one back. The row follows the
+	    finger and shows "−1"; when there is nothing to take back it barely gives. */
+	private badGestures(cell: HTMLElement, id: string, canUndo: boolean): void {
+		const COMMIT = 64;
+		let start: { x: number; y: number } | null = null;
+		let swiping = false;
+		let dx = 0;
+		const place = (x: number) => {
+			cell.style.transform = x ? `translateX(${x}px)` : "";
+			cell.classList.toggle("is-undo", canUndo && -x >= COMMIT);
+		};
+		const release = () => {
+			start = null;
+			cell.classList.remove("is-swiping");
+			place(0);
+		};
+		cell.addEventListener("pointerdown", (e) => {
+			start = { x: e.clientX, y: e.clientY };
+			swiping = false;
+			dx = 0;
+		});
+		cell.addEventListener("pointermove", (e) => {
+			if (!start) return;
+			dx = Math.min(0, e.clientX - start.x);
+			if (!swiping && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+				swiping = true;
+				cell.classList.add("is-swiping");
+			}
+			// past the point where it counts the row resists
+			const pull = canUndo ? Math.max(dx, -COMMIT) + Math.min(0, dx + COMMIT) * 0.3 : dx * 0.15;
+			if (swiping) place(pull);
+		});
+		cell.addEventListener("pointerup", () => {
+			if (!start) return;
+			const undo = canUndo && dx <= -COMMIT;
+			release();
+			if (!swiping) this.store.bumpBad(id, 1);
+			// the row slides back first: the change repaints the whole panel
+			else if (undo) window.setTimeout(() => this.store.bumpBad(id, -1), 140);
+		});
+		cell.addEventListener("pointercancel", release);
 	}
 
 	/** refresh just the "time since last" labels — no DOM rebuild, cheap at 1 Hz */
@@ -743,36 +1049,23 @@ class App {
 		return sp;
 	}
 
-	/** vertical splitter inside the dock: drag to set the bad-panel width (from the right) */
-	private ovDockSplitW(): HTMLElement {
-		const sp = el("div", { cls: "xl-ov-split xl-ov-split-v" });
-		sp.addEventListener("pointerdown", (e) => {
-			e.preventDefault();
-			const dock = sp.parentElement!;
-			const rowW = dock.clientWidth || 1;
-			const startX = e.clientX;
-			const w0 = this.config.badStrip.width;
-			const spacer = dock.querySelector(".xl-ov-dock-spacer") as HTMLElement;
-			const panel = dock.querySelector(".xl-ov-dock-panel") as HTMLElement;
-			// anchored right: dragging left grows the panel; anchored left: the reverse
-			const sign = this.config.badStrip.side === "left" ? 1 : -1;
-			const move = (ev: PointerEvent) => {
-				const w = Math.max(0.2, Math.min(1, w0 + sign * (ev.clientX - startX) / rowW));
-				this.config.badStrip.width = w;
-				spacer.style.flexGrow = String(Math.max(0, 1 - w));
-				panel.style.flexGrow = String(w);
-			};
-			const up = () => {
-				window.removeEventListener("pointermove", move);
-				window.removeEventListener("pointerup", up);
-				this.saveConfig();
-			};
-			window.addEventListener("pointermove", move);
-			window.addEventListener("pointerup", up);
-		});
-		return sp;
+	/** Keep the dock's ground and grip on the group of chips, wherever it is anchored. */
+	private fitDockGround(panel: HTMLElement, bad: HTMLElement): void {
+		const cells = [...bad.querySelectorAll<HTMLElement>(".xl-bad-cell")];
+		const shown = cells.length ? cells : [bad];
+		const fit = () => {
+			const p = panel.getBoundingClientRect();
+			const boxes = shown.map((c) => c.getBoundingClientRect());
+			const left = Math.min(...boxes.map((b) => b.left)) - p.left;
+			const right = Math.max(...boxes.map((b) => b.right)) - p.left;
+			panel.style.setProperty("--chips-x", `${left}px`);
+			panel.style.setProperty("--chips-w", `${right - left}px`);
+		};
+		const watch = new ResizeObserver(fit);
+		for (const e of [panel, ...shown]) watch.observe(e);
+		// dragging moves the chips to the other side without resizing them
+		panel.addEventListener("dockmove", fit);
 	}
-
 
 	/** Drag the dock's grip across the Overview midpoint to re-anchor the bad-habits
 	    dock to the left or right side. */
@@ -785,12 +1078,16 @@ class App {
 				return clientX < r.left + r.width / 2 ? "left" : "right";
 			};
 			const move = (ev: PointerEvent) => {
-				dock.dataset.drop = sideAt(ev.clientX);
+				const side = sideAt(ev.clientX);
+				if (dock.dataset.drop === side) return;
+				dock.dataset.drop = side;
+				handle.parentElement?.dispatchEvent(new Event("dockmove"));
 			};
 			const up = (ev: PointerEvent) => {
 				window.removeEventListener("pointermove", move);
 				window.removeEventListener("pointerup", up);
 				delete dock.dataset.drop;
+				handle.parentElement?.dispatchEvent(new Event("dockmove"));
 				const side = sideAt(ev.clientX);
 				if (this.config.badStrip.side !== side) {
 					this.config.badStrip.side = side;
@@ -816,12 +1113,11 @@ class App {
 			const item = el("div", { cls: "xl-bh-item" });
 			const ico = el("button", {
 				cls: "xl-bh-ico",
-				html: h.icon ? iconHtml(h.icon, 16) ?? "" : "",
+				html: iconHtml(h.icon, 16) ?? iconHtml(NO_ICON, 16)!,
 				attr: { title: T("Cambia icona", "Change icon") },
 			});
-			if (!h.icon) ico.textContent = "◆";
 			ico.onclick = () => {
-				this.iconPicker = { current: h.icon ?? "", onChoose: (icon) => this.store.setBadHabitFields(h.id, { icon }) };
+				this.iconPicker = { onChoose: (icon) => this.store.setBadHabitFields(h.id, { icon }) };
 				this.render();
 			};
 			const nm = el("input", { cls: "xl-bh-name", attr: { type: "text", value: h.name } }) as HTMLInputElement;
@@ -846,25 +1142,27 @@ class App {
 		}
 		wrap.appendChild(bhList);
 
-		const bhAdd = el("div", { cls: "xl-bh-add" });
-		const bhAddName = el("input", {
-			cls: "xl-bh-name",
-			attr: { type: "text", placeholder: T("Nuovo vizio…", "New bad habit…") },
-		}) as HTMLInputElement;
-		const bhAddBtn = el("button", { cls: "xl-set-btn", text: T("Aggiungi", "Add") });
-		const doAddBad = () => {
-			const v = bhAddName.value.trim();
-			if (!v) return;
-			this.store.addBadHabit(v);
-			bhAddName.value = "";
-		};
-		bhAddBtn.onclick = doAddBad;
-		bhAddName.onkeydown = (e) => {
-			if (e.key === "Enter") doAddBad();
-		};
-		bhAdd.append(bhAddName, bhAddBtn);
-		wrap.appendChild(bhAdd);
+		wrap.appendChild(this.badHabitChoices());
 		return wrap;
+	}
+
+	/** What can be added: the ones with an animation of their own, until they are there, and any other. */
+	private badHabitChoices(): HTMLElement {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const have = new Set(this.data.badHabits.map((h) => motionKind(h.icon, h.emoji)));
+		const row = el("div", { cls: "xl-bh-choices" });
+		const chip = (icon: string, label: string, onClick: () => void) => {
+			const b = el("button", { cls: "xl-bh-choice" }, [el("span", { cls: "xl-bh-choice-ico", html: iconHtml(icon, 17) ?? "" }), el("span", { text: label })]);
+			b.onclick = onClick;
+			row.appendChild(b);
+		};
+		const ready: [string, string][] = [["nf-cigarette", T("Sigarette", "Cigarettes")], ["nf-coffee", T("Caffè", "Coffee")], ["nf-pill", T("Pillola", "Pill")]];
+		for (const [icon, name] of ready) if (!have.has(motionKind(icon))) chip(icon, name, () => this.store.addBadHabit(name, icon));
+		chip("lucide-plus", T("Personalizzato…", "Custom…"), () => {
+			this.iconPicker = { makes: "bad", onCreate: (name, icon) => this.store.addBadHabit(name, icon) };
+			this.render();
+		});
+		return row;
 	}
 
 	/** Centered add/edit popup over the main widget (opened from the strip's gear,
@@ -889,36 +1187,29 @@ class App {
 		return overlay;
 	}
 
-	private setTodoDraggable(on: boolean): void {
-		this.config.todoDraggable = on;
-		// a manual order needs a flat list; enabling it from the date view switches
-		// to "added (oldest)" = current file order as the starting point
-		if (on && this.config.todoSort === "date") this.config.todoSort = "added-asc";
-		this.saveConfig();
-		if (on && this.config.todoSort !== "date") this.seedTodoOrder(this.config.todoSort);
-		else this.render();
-	}
-
-	/** Write the current sort order into Todo.md, so draggable starts from it. */
-	private seedTodoOrder(sort: TodoSort): void {
-		const open = this.data.todos.filter((t) => !t.done && !t.source);
-		if (!open.length) {
-			this.render();
-			return;
-		}
-		const movable = open.map((t) => t.lineNo).sort((a, b) => a - b);
-		const ordered = [...open].sort(sortComparator(sort)).map((t) => t.lineNo);
-		void this.mutate("todo", reorderTodoFile(this.files.todo, movable, ordered));
-	}
-
 	/* ---------- render ---------- */
 
+	/** The phone's back key: closes what is open on top. False if nothing was. */
+	private goBack(): boolean {
+		if (closeContextMenu() || closePicker()) return true;
+		const fit = document.querySelector<HTMLElement>(".xl-fit:not(.is-leaving) .xl-fit-done");
+		if (fit) return fit.click(), true;
+		const top = [...document.querySelectorAll<HTMLElement>(".xl-lightbox, .xl-overlay:not(.is-leaving)")].pop();
+		top?.click();
+		return !!top;
+	}
+
 	private render(): void {
+		if (VIEW === "settings") return this.settingsWindow();
+		this.renderAsked = this.turning;
+		if (this.turning) return;
 		// remember where every scroll container is scrolled, so a re-render (e.g.
 		// after ticking a habit/task) doesn't jump the view back to the top
 		const scroll = this.snapshotScroll();
 		// tear down any tile timers (header clock)
 		this.root.querySelectorAll(".xl-tile-body").forEach((n) => n.dispatchEvent(new Event("xl-dispose")));
+		const sheets = [...this.root.querySelectorAll<HTMLElement>(":scope > .xl-overlay")];
+		const scrolled = sheets.map((s) => s.firstElementChild?.scrollTop ?? 0);
 		clear(this.root);
 		this.ensureBrand();
 		this.brand?.classList.toggle("is-docked", this.docked);
@@ -927,7 +1218,7 @@ class App {
 		this.root.classList.toggle("xl-intro", this.intro);
 		if (!this.config.folder) {
 			this.root.appendChild(this.onboarding());
-			if (this.importing) this.root.appendChild(this.importOverlay(this.importing));
+			this.placeSheets(sheets, scrolled);
 			// first run: size the window snugly to the measured content — no scroll,
 			// no dead space — then keep it (the guard runs this once)
 			if (!this.onboardSized) {
@@ -949,36 +1240,46 @@ class App {
 			void this.backend.setOnboarding(false);
 		}
 		this.root.appendChild(this.topBar());
-		if (this.badView) {
-			// mobile Bad-habits tab: the full-screen interactive panel (keep its header,
-			// it's the only place to reach the editor on mobile)
-			const bv = this.badPanel(true);
-			bv.classList.add("xl-badpanel-full");
-			this.attachSwipe(bv);
-			this.root.appendChild(bv);
-		} else {
-			if (this.edit) this.root.appendChild(this.addTileBar());
-			const t = this.tab();
-			// a multi-tile tab (the Overview) uses the resizable split + bad-habits dock;
-			// single-tile tabs (and edit mode) keep the plain grid
-			if (!this.edit && t.tiles.length >= 2) {
-				this.root.appendChild(this.overviewBody(t.tiles));
-			} else {
-				this.root.appendChild(this.grid());
-			}
-		}
-		if (this.badManager) this.root.appendChild(this.badManagerOverlay());
-		if (this.showSettings) this.root.appendChild(this.settingsOverlay());
-		if (this.editing) this.root.appendChild(this.taskModal(this.editing));
-		if (this.iconPicker) this.root.appendChild(this.iconPickerOverlay());
-		if (this.importing) this.root.appendChild(this.importOverlay(this.importing));
+		if (this.vaultLost) this.root.appendChild(this.lostBanner());
+		const arranging = this.edit && !this.badView;
+		document.body.classList.toggle("xl-arranging", arranging);
+		if (arranging) this.root.appendChild(this.addTileBar());
+		this.body = this.pageBody();
+		this.root.appendChild(this.body);
+		this.placeSheets(sheets, scrolled);
 		this.restoreScroll(scroll);
+	}
+
+	/** Puts the open sheets in place. Only one that wasn't there comes in with a movement, and one
+	   that is gone leaves with it; every other render finds them still. `before`: the last render's. */
+	private placeSheets(before: HTMLElement[], scrolled: number[]): void {
+		const place = (name: string, sheet: HTMLElement) => {
+			sheet.dataset.sheet = name;
+			if (before.some((b) => b.dataset.sheet === name)) sheet.classList.add("is-still");
+			// one takes the other's place: the screen is dark already
+			else if (before.length) sheet.classList.add("is-dimmed");
+			this.root.appendChild(sheet);
+		};
+		const linked = !!this.config.folder;
+		if (linked && this.badManager) place("bad", this.badManagerOverlay());
+		if (linked && this.showSettings) place("settings", this.settingsOverlay());
+		if (linked && this.editing) place("task", this.taskModal(this.editing.todo, this.editing.nest));
+		if (linked && this.iconPicker) place("icon", this.iconPickerOverlay());
+		if (this.importing) place("import", this.importOverlay());
+		if (this.root.querySelector(":scope > .xl-overlay")) return;
+		before.forEach((sheet, i) => {
+			sheet.classList.remove("is-still", "is-dimmed");
+			sheet.classList.add("is-leaving");
+			document.body.appendChild(sheet);
+			if (sheet.firstElementChild) sheet.firstElementChild.scrollTop = scrolled[i];
+			window.setTimeout(() => sheet.remove(), 200);
+		});
 	}
 
 	/** Snapshot the scrollTop of every scrolled element, keyed by its structural
 	   path from the root. The DOM is rebuilt identically on a tick, so the paths
 	   line up and the scroll position survives the re-render. */
-	private snapshotScroll(): Array<[string, number]> {
+	private snapshotScroll(from: Element = this.root): Array<[string, number]> {
 		const out: Array<[string, number]> = [];
 		const walk = (node: Element, path: string) => {
 			for (let i = 0; i < node.children.length; i++) {
@@ -988,13 +1289,13 @@ class App {
 				walk(child, p);
 			}
 		};
-		walk(this.root, "");
+		walk(from, "");
 		return out;
 	}
 
-	private restoreScroll(snap: Array<[string, number]>): void {
+	private restoreScroll(snap: Array<[string, number]>, from: Element = this.root): void {
 		for (const [path, top] of snap) {
-			let node: Element | undefined = this.root;
+			let node: Element | undefined = from;
 			for (const seg of path.split("/").filter(Boolean)) {
 				node = node?.children[Number(seg)] as Element | undefined;
 				if (!node) break;
@@ -1017,77 +1318,98 @@ class App {
 			if (e.target === overlay) close();
 		};
 		const panel = el("div", { cls: "xl-icon-modal" });
-		const top = el("div", { cls: "xl-icon-top" });
+		const create = pk.onCreate;
+		const bad = pk.makes === "bad";
+		const free = NF_ICONS.filter((ic) => !pk.taken?.includes(`nf-${ic.name}`));
+		// the ones with an animation of their own come first
+		if (bad) free.sort((a, b) => +!!motionKind(`nf-${b.name}`) - +!!motionKind(`nf-${a.name}`));
+		let picked = "";
+		let byHand = false;
+		const nameInput = el("input", { cls: "xl-icon-search xl-cat-newname", attr: { type: "text", placeholder: bad ? T("Nome, es. dolci", "Name, e.g. sweets") : T("Nome, es. salute", "Name, e.g. health") } }) as HTMLInputElement;
+		const preview = el("span", { cls: "xl-cat-preview" });
+		const make = el("button", { cls: "xl-set-btn", text: T("Crea", "Create") }) as HTMLButtonElement;
 		const search = el("input", { cls: "xl-icon-search", attr: { type: "text", placeholder: T("Cerca un'icona…", "Search an icon…") } }) as HTMLInputElement;
-		const none = el("button", { cls: "xl-icon-none", text: T("Nessuna", "None") });
-		none.onclick = () => {
-			pk.onChoose("");
-			close();
-		};
-		top.append(search, none);
-		panel.appendChild(top);
-
+		const top = el("div", { cls: "xl-icon-top" });
 		const grid = el("div", { cls: "xl-icon-grid" });
+		const mark = () => {
+			preview.innerHTML = iconHtml(picked, 18) ?? "";
+			grid.querySelectorAll<HTMLElement>(".xl-icon-tile").forEach((t) => t.classList.toggle("is-on", t.dataset.icon === picked));
+			make.disabled = !nameInput.value.trim();
+		};
+		const done = () => {
+			const name = nameInput.value.trim();
+			if (!name || !create) return;
+			// closed first: making it draws the page again
+			this.iconPicker = null;
+			create(name, picked);
+			this.render();
+		};
 		const draw = (filter: string) => {
 			clear(grid);
 			const f = filter.trim().toLowerCase();
-			for (const ic of NF_ICONS) {
+			for (const ic of free) {
 				if (f && !ic.name.includes(f) && !ic.aliases.some((a) => a.includes(f))) continue;
-				const b = el("button", {
-					cls: "xl-icon-tile xl-nf-tile",
-					attr: { title: ic.name },
-					text: ic.glyph,
-				});
+				const b = el("button", { cls: "xl-icon-tile xl-nf-tile", attr: { title: ic.name, "data-icon": `nf-${ic.name}` }, text: ic.glyph });
 				b.onclick = () => {
-					pk.onChoose("nf-" + ic.name);
-					close();
+					if (create) {
+						picked = `nf-${ic.name}`;
+						byHand = true;
+						mark();
+						return;
+					}
+					this.iconPicker = null;
+					pk.onChoose?.(`nf-${ic.name}`);
+					this.render();
 				};
 				grid.appendChild(b);
 			}
+			mark();
 		};
+		if (create) {
+			panel.appendChild(el("div", { cls: "xl-tm-title", text: bad ? T("Nuovo bad habit", "New bad habit") : T("Nuova categoria", "New category") }));
+			top.append(preview, nameInput);
+			nameInput.oninput = () => {
+				// until one is chosen by hand, the icon follows the name
+				if (!byHand) picked = iconForName(nameInput.value, free) ?? picked;
+				mark();
+			};
+			nameInput.onkeydown = (e) => {
+				if (e.key === "Enter") done();
+			};
+			picked = `nf-${(free.find((ic) => ic.name === (bad ? "fire" : "star")) ?? free[0]).name}`;
+		} else {
+			const none = el("button", { cls: "xl-icon-none", text: T("Nessuna", "None") });
+			none.onclick = () => {
+				this.iconPicker = null;
+				pk.onChoose?.("");
+				this.render();
+			};
+			// a category always has an icon: it is what its habits are tied to
+			top.append(search, ...(pk.taken ? [] : [none]));
+		}
+		panel.appendChild(top);
+		if (create) panel.appendChild(search);
 		draw("");
 		search.oninput = () => draw(search.value);
 		panel.appendChild(grid);
+		if (create) {
+			const cancel = el("button", { cls: "xl-import-cancel", text: T("Annulla", "Cancel") });
+			cancel.onclick = close;
+			make.onclick = done;
+			panel.appendChild(el("div", { cls: "xl-import-actions" }, [make, cancel]));
+		}
 		overlay.appendChild(panel);
-		requestAnimationFrame(() => search.focus());
+		if (create) requestAnimationFrame(() => nameInput.focus());
+		else if (this.backend.platform !== "android") requestAnimationFrame(() => search.focus());
 		return overlay;
 	}
 
-	/* ---------- import from TickTick / Todoist (dedicated screen) ---------- */
+	/* ---------- import from TickTick (dedicated screen) ---------- */
 
-	private importSteps(service: ImportService): string[] {
-		const it = this.config.lang === "it";
-		if (service === "ticktick") {
-			return it
-				? [
-						"Apri TickTick sul web o desktop e vai su Impostazioni → Backup.",
-						"Premi «Backup» e scarica il file .csv.",
-						"Torna qui e scegli quel file .csv qui sotto.",
-					]
-				: [
-						"Open TickTick (web or desktop) and go to Settings → Backup.",
-						"Click “Backup” and download the .csv file.",
-						"Come back here and pick that .csv file below.",
-					];
-		}
-		return it
-			? [
-					"Apri Todoist sul web e seleziona un progetto.",
-					"Menu del progetto (⋯) → «Esporta come CSV» e scarica il file.",
-					"Torna qui e scegli quel file .csv qui sotto (ripeti per ogni progetto).",
-				]
-			: [
-					"Open Todoist on the web and select a project.",
-					"Project menu (⋯) → “Export as CSV” and download the file.",
-					"Come back here and pick that .csv file below (repeat per project).",
-				];
-	}
-
-	private importOverlay(service: ImportService): HTMLElement {
+	private importOverlay(): HTMLElement {
 		const T = (i: string, e: string) => (this.config.lang === "it" ? i : e);
-		const info = IMPORT_INFO[service];
 		const close = () => {
-			this.importing = null;
+			this.importing = false;
 			this.render();
 		};
 		const overlay = el("div", { cls: "xl-overlay" });
@@ -1095,21 +1417,23 @@ class App {
 			if (e.target === overlay) close();
 		};
 		const panel = el("div", { cls: "xl-import-modal" });
-		panel.appendChild(el("div", { cls: "xl-import-title", text: T(`Importa da ${info.label}`, `Import from ${info.label}`) }));
+		panel.appendChild(el("div", { cls: "xl-import-title", text: T("Importa da TickTick", "Import from TickTick") }));
 
-		// step-by-step instructions
-		const steps = el("ol", { cls: "xl-import-steps" });
-		for (const s of this.importSteps(service)) steps.appendChild(el("li", { text: s }));
-		panel.appendChild(steps);
-
-		// link to the export page — a button, so it opens in the real browser
-		// (a plain <a target=_blank> does nothing inside the Tauri webview)
-		const link = el("button", {
-			cls: "xl-import-link",
-			text: T(`Apri ${info.label} →`, `Open ${info.label} →`),
-		});
-		link.onclick = () => void this.backend.openUrl(info.url);
+		const guide = tickTickGuide(this.config.lang === "it" ? "it" : "en");
+		const heading = (text: string) => panel.appendChild(el("div", { cls: "xl-import-head", text }));
+		const steps = (tag: "ol" | "ul", lines: string[]) => {
+			const list = el(tag, { cls: "xl-import-steps" });
+			for (const line of lines) list.appendChild(el("li", { text: line }));
+			panel.appendChild(list);
+		};
+		heading(T("1 · Scarica il backup", "1 · Download the backup"));
+		steps("ol", guide.get);
+		const link = el("button", { cls: "xl-import-link", text: T("Dove si trova, dalla guida di TickTick →", "Where to find it, in TickTick's help →") });
+		link.onclick = () => void this.backend.openUrl(TICKTICK_HELP);
 		panel.appendChild(link);
+
+		heading(T("2 · Importalo qui", "2 · Import it here"));
+		panel.appendChild(el("div", { cls: "xl-import-text", text: guide.pick }));
 
 		// file picker
 		const file = el("input", { cls: "xl-import-file", attr: { type: "file", accept: ".csv,text/csv" } }) as HTMLInputElement;
@@ -1138,7 +1462,7 @@ class App {
 			return b;
 		};
 		modeRow.append(
-			mk("append", T("Aggiungi", "Append")),
+			mk("append", T("Aggiungi quelle nuove", "Add the new ones")),
 			mk("overwrite", T("Sovrascrivi le attività", "Overwrite tasks"))
 		);
 		panel.append(warn, modeRow);
@@ -1151,8 +1475,12 @@ class App {
 		};
 		refreshModes();
 
+		heading(T("3 · Completa a mano", "3 · Finish by hand"));
+		panel.appendChild(el("div", { cls: "xl-import-text", text: guide.extra }));
+		steps("ul", guide.rest);
+
 		// actions
-		let parsed: ReturnType<typeof parseImport> = [];
+		let parsed: ImportedTask[] = [];
 		const actions = el("div", { cls: "xl-import-actions" });
 		const importBtn = el("button", { cls: "xl-set-btn", text: T("Importa", "Import"), attr: { disabled: "true" } }) as HTMLButtonElement;
 		const cancel = el("button", { cls: "xl-import-cancel", text: T("Annulla", "Cancel") });
@@ -1164,18 +1492,19 @@ class App {
 			const f = file.files?.[0];
 			if (!f) return;
 			const text = await f.text();
-			parsed = parseImport(service, text);
+			parsed = parseTickTick(text, T("Note", "Notes"));
 			if (parsed.length === 0) {
 				status.textContent = T(
-					`Nessuna attività trovata. Assicurati che sia un CSV di ${info.label}.`,
-					`No tasks found. Make sure it's a ${info.label} CSV.`
+					"Nessuna attività trovata. Assicurati che sia un backup di TickTick.",
+					"No tasks found. Make sure it's a TickTick backup."
 				);
 				importBtn.disabled = true;
 			} else {
 				const lists = new Set(parsed.map((t) => t.list)).size;
+				const open = parsed.filter((t) => !t.done).length;
 				status.textContent = T(
-					`Trovate ${parsed.length} attività in ${lists} liste.`,
-					`Found ${parsed.length} tasks across ${lists} lists.`
+					`${parsed.length} attività in ${lists} liste, ${open} ancora da fare.`,
+					`${parsed.length} tasks in ${lists} lists, ${open} still to do.`
 				);
 				importBtn.disabled = false;
 			}
@@ -1216,7 +1545,7 @@ class App {
 		return overlay;
 	}
 
-	private async runImport(tasks: ReturnType<typeof parseImport>, mode: "append" | "overwrite"): Promise<void> {
+	private async runImport(tasks: ImportedTask[], mode: "append" | "overwrite"): Promise<void> {
 		if (!tasks.length) return;
 		// defensive: the overlay normally resolves the vault first, but if we got
 		// here without one, find or create the xyz.log folder now
@@ -1227,18 +1556,18 @@ class App {
 			const path = found ?? (await this.backend.createDataFolderInVault(vault));
 			await this.setFolder(path);
 		}
-		const markdown = tasksToMarkdown(tasks);
 		const existing = this.files.todo ?? "";
+		const { markdown } = tasksToMarkdown(tasks, mode === "append" ? existing : "");
 		const next =
-			mode === "overwrite" ? `${markdown}\n` : `${existing.replace(/\s*$/, "")}\n\n${markdown}\n`;
+			mode === "overwrite" ? `${markdown}\n` : `${existing.trimEnd()}\n\n${markdown}`.trim() + "\n";
 		await this.mutate("todo", next);
-		this.importing = null;
+		this.importing = false;
 		this.render();
 	}
 
 	/* ---------- task edit popup (glass) ---------- */
 
-	private taskModal(todo: Todo): HTMLElement {
+	private taskModal(todo: Todo, nest?: "add" | "under"): HTMLElement {
 		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
 		const close = () => {
 			this.editing = null;
@@ -1249,7 +1578,25 @@ class App {
 			if (e.target === overlay) close();
 		};
 		const panel = el("div", { cls: "xl-task-modal" });
-		panel.appendChild(el("div", { cls: "xl-tm-title", text: T("Modifica attività", "Edit task") }));
+		const head = el("div", { cls: "xl-tm-head" }, [el("div", { cls: "xl-tm-title", text: T("Modifica attività", "Edit task") })]);
+		let pinned = todo.pinned;
+		// a subtask goes where its task goes
+		if (!todo.done && todo.depth === 0) {
+			const pin = el("button", { cls: "xl-tm-key", text: NF.pin, attr: { type: "button" } });
+			const paint = () => {
+				pin.classList.toggle("is-set", pinned);
+				pin.title = pinned ? T("Togli dalle fissate", "Unpin") : T("Fissa in alto", "Pin to top");
+				pin.setAttribute("aria-label", pin.title);
+				pin.setAttribute("aria-pressed", String(pinned));
+			};
+			pin.onclick = () => {
+				pinned = !pinned;
+				paint();
+			};
+			paint();
+			head.appendChild(pin);
+		}
+		panel.appendChild(head);
 
 		// split media embeds out of the text: edit the clean text here, manage the
 		// attachments in the gallery below (recombined on save)
@@ -1258,6 +1605,16 @@ class App {
 
 		const textInput = el("input", { cls: "xl-tm-text", attr: { type: "text", value: clean } }) as HTMLInputElement;
 		panel.appendChild(textInput);
+		const notes = el("textarea", { cls: "xl-tm-text xl-tm-notes", attr: { rows: "2", placeholder: T("Descrizione…", "Description…") } }) as HTMLTextAreaElement;
+		notes.value = todo.description ?? "";
+		// as tall as what is written, then it scrolls
+		const fit = () => {
+			notes.style.height = "auto";
+			notes.style.height = `${notes.scrollHeight + 2}px`;
+		};
+		notes.oninput = fit;
+		requestAnimationFrame(fit);
+		panel.appendChild(notes);
 
 		const row = el("div", { cls: "xl-tm-row" });
 		const dateInput = dateField(todo.due ?? null, this.config.dateFormat, this.config.lang, "xl-tm-datefield");
@@ -1299,6 +1656,8 @@ class App {
 		};
 		row.append(dateInput.root, timeInput.root, prio);
 		panel.appendChild(row);
+		const nesting = this.nestingFields(todo, nest);
+		panel.appendChild(nesting.root);
 
 		// --- media gallery (full-size thumbnails, click to zoom, × to remove) ---
 		const fileInput = el("input", { cls: "xl-file-hidden", attr: { type: "file", multiple: "" } }) as HTMLInputElement;
@@ -1347,12 +1706,11 @@ class App {
 		const commit = () => {
 			const base = textInput.value.trim();
 			const text = [base, ...media.map(mediaEmbed)].filter(Boolean).join(" ").trim() || todo.text;
-			this.store.updateTodo(todo, {
-				text,
-				priority: selPrio,
-				due: dateInput.getIso(),
-				time: timeInput.getValue() || null,
-			});
+			const fields = { text, priority: selPrio, due: dateInput.getIso(), time: timeInput.getValue() || null, pinned };
+			const line = updateTodoLine(todo, fields);
+			let next = replaceLine(this.files.todo, todo.raw, () => line);
+			if (notes.value.trim() !== (todo.description ?? "").trim()) next = setDescription(next, line, notes.value);
+			void this.mutate("todo", nesting.apply(next, line));
 			this.editing = null;
 			this.render();
 		};
@@ -1364,8 +1722,120 @@ class App {
 		actions.append(cancel, save);
 		panel.appendChild(actions);
 		overlay.appendChild(panel);
-		requestAnimationFrame(() => textInput.focus());
+		// on the phone the keyboard waits for a tap on the words, as in the widget's sheet
+		if (nesting.first) requestAnimationFrame(() => nesting.first!.focus());
+		else if (this.backend.platform !== "android") requestAnimationFrame(() => textInput.focus());
 		return overlay;
+	}
+
+	/** The subtasks of the task being edited, and the task it is under: both saved with the rest. */
+	private nestingFields(todo: Todo, nest?: "add" | "under") {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const root = el("div", { cls: "xl-tm-nest" });
+		const icon = (name: string) => el("span", { cls: "xl-tm-nest-ico", html: iconHtml(name, 14)! });
+		const all = this.data.todos;
+		const name = (t: Todo) => extractMedia(t.text).clean.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") || t.text;
+
+		// the task above it
+		const before = all.slice(0, all.indexOf(todo)).reverse();
+		const was = todo.depth > 0 ? before.find((t) => t.depth < todo.depth) ?? null : null;
+		let under: Todo | null = was;
+		const pick = el("div", { cls: "xl-tm-pick" });
+		const parent = el("button", { cls: "xl-tm-under", attr: { type: "button" } });
+		const paintParent = () => {
+			clear(parent);
+			parent.classList.toggle("is-set", !!under);
+			parent.append(icon("corner-down-right"), el("span", { cls: "xl-tm-under-name", text: under ? name(under) : T("Metti sotto un'altra attività", "Put under another task") }));
+			if (!under) return;
+			const out = el("span", { cls: "xl-tm-under-out", text: "×", attr: { role: "button", title: T("Rendi attività a sé", "Make it a task of its own") } });
+			out.onclick = (e) => {
+				e.stopPropagation();
+				under = null;
+				paintParent();
+			};
+			parent.appendChild(out);
+		};
+		paintParent();
+		const search = el("input", { cls: "xl-tm-text xl-tm-search", attr: { type: "text", placeholder: T("Cerca un'attività…", "Find a task…") } }) as HTMLInputElement;
+		const found = el("div", { cls: "xl-tm-found" });
+		const own = new Set(withSubtasks(all, todo));
+		const fill = () => {
+			clear(found);
+			const q = search.value.trim().toLowerCase();
+			const hits = all.filter((t) => !t.done && !own.has(t) && name(t).toLowerCase().includes(q));
+			for (const t of hits.slice(0, 40)) {
+				const b = el("button", { cls: "xl-tm-hit", text: name(t), attr: { type: "button" } });
+				b.style.paddingLeft = `${10 + t.depth * 12}px`;
+				b.onclick = () => {
+					under = t;
+					paintParent();
+					open(false);
+				};
+				found.appendChild(b);
+			}
+			if (!hits.length) found.appendChild(el("div", { cls: "xl-tm-none", text: T("Nessuna attività", "No tasks") }));
+		};
+		const open = (on: boolean) => {
+			pick.classList.toggle("is-open", on);
+			if (on) fill();
+		};
+		search.oninput = fill;
+		parent.onclick = () => {
+			open(!pick.classList.contains("is-open"));
+			if (pick.classList.contains("is-open")) search.focus();
+		};
+		pick.append(search, found);
+
+		// the tasks under it
+		const added: string[] = [];
+		const subs = el("div", { cls: "xl-tm-subs" });
+		const paintSubs = () => {
+			clear(subs);
+			for (const t of own) {
+				if (t === todo) continue;
+				const line = el("button", { cls: "xl-tm-sub", attr: { type: "button" } }, [icon("square"), el("span", { text: name(t) })]);
+				line.style.marginLeft = `${(t.depth - todo.depth - 1) * 14}px`;
+				line.onclick = () => {
+					this.editing = { todo: t };
+					this.render();
+				};
+				subs.appendChild(line);
+			}
+			added.forEach((text, i) => {
+				const rm = el("span", { cls: "xl-tm-under-out", text: "×", attr: { role: "button", title: T("Togli", "Remove") } });
+				rm.onclick = () => {
+					added.splice(i, 1);
+					paintSubs();
+				};
+				subs.appendChild(el("div", { cls: "xl-tm-sub is-new" }, [icon("square"), el("span", { text }), rm]));
+			});
+		};
+		paintSubs();
+		const input = el("input", { cls: "xl-tm-subadd", attr: { type: "text", placeholder: T("Aggiungi subtask…", "Add a subtask…") } }) as HTMLInputElement;
+		const take = () => {
+			const text = input.value.trim();
+			if (text) added.push(text);
+			input.value = "";
+			paintSubs();
+			return !!text;
+		};
+		input.onkeydown = (e) => {
+			if (e.key === "Enter" && take()) e.stopPropagation();
+		};
+		root.append(subs, el("label", { cls: "xl-tm-subrow" }, [icon("plus"), input]), parent, pick);
+		if (nest === "under") open(true);
+
+		return {
+			root,
+			first: nest === "add" ? input : nest === "under" ? search : null,
+			apply: (content: string, raw: string): string => {
+				take();
+				let out = content;
+				if (added.length) out = addSubtasks(out, raw, added.map((text) => serializeTodo(text, Priority.None, null)));
+				if (under !== was) out = under ? moveTodoBlock(out, raw, under.raw, "into") : liftTodoBlock(out, raw);
+				return out;
+			},
+		};
 	}
 
 	/** A transient full-screen image viewer (click or Esc to dismiss). */
@@ -1448,15 +1918,10 @@ class App {
 		const impRow = el("div", { cls: "xl-onboard-import" });
 		const ttb = el("button", { cls: "xl-onboard-import-btn", text: "TickTick" });
 		ttb.onclick = () => {
-			this.importing = "ticktick";
+			this.importing = true;
 			this.render();
 		};
-		const tdb = el("button", { cls: "xl-onboard-import-btn", text: "Todoist" });
-		tdb.onclick = () => {
-			this.importing = "todoist";
-			this.render();
-		};
-		impRow.append(ttb, tdb);
+		impRow.append(ttb);
 		card.appendChild(impRow);
 
 		// desktop-only window behaviours (no equivalent on Android)
@@ -1495,12 +1960,51 @@ class App {
 		this.render();
 	}
 
+	/** the bar goes at once (set by setupAutoHide) */
+	private hideBar: () => void = () => {};
+
+	private setLockView(on: boolean): void {
+		this.config.lockView = on;
+		this.saveConfig();
+		this.hideBar();
+		this.render();
+	}
+
+	/** ✎ and ⚙: in the bar, or in the tasks' heading when the view is pinned. */
+	private chromeKeys(): HTMLElement[] {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const edit = el("button", { cls: `xl-icon-btn ${this.edit ? "is-on" : ""}`, text: this.edit ? "✓" : "✎", attr: { type: "button", title: T("Modifica layout", "Edit layout") } });
+		edit.onclick = () => {
+			this.edit = !this.edit;
+			this.render();
+		};
+		const gear = el("button", { cls: "xl-icon-btn", text: "⚙", attr: { type: "button", title: T("Impostazioni", "Settings") } });
+		gear.onclick = () => void this.openSettings();
+		// the layout editor is for the modular desktop grid; mobile has fixed tabs
+		return this.backend.platform === "android" ? [gear] : [edit, gear];
+	}
+
+	/** The view is pinned and has no bar: its keys go at the end of the tasks' heading, or of the
+	    first one there is. */
+	private keysInHeading(page: HTMLElement): void {
+		const keys = el("div", { cls: "xl-head-keys" }, this.chromeKeys());
+		const title = page.querySelector("[data-tile=todos] .xl-section-title") ?? page.querySelector(".xl-section-title");
+		if (title?.parentElement?.classList.contains("xl-section-head")) return title.parentElement.append(keys);
+		const head = el("div", { cls: "xl-section-head" });
+		if (title) title.replaceWith(head);
+		else (page.querySelector(".xl-tile-body") ?? page).prepend(head);
+		head.append(title ?? el("span", { cls: "xl-section-title" }), keys);
+	}
+
 	private topBar(): HTMLElement {
 		const bar = el("div", { cls: "xl-topbar" });
-		// the unifying glass backdrop behind the panes fades in only while the top bar
-		// is hovered; otherwise the panes float transparently (desktop aesthetic)
-		bar.addEventListener("pointerenter", () => document.body.classList.add("xl-chrome"));
-		bar.addEventListener("pointerleave", () => document.body.classList.remove("xl-chrome"));
+		// Drag the window from the bar. Not with `app-region: drag`: over such a region
+		// Windows keeps the mouse to itself and the page believes the pointer has left.
+		bar.addEventListener("pointerdown", (e) => {
+			if (e.button !== 0 || (e.target as Element).closest("button, input, select")) return;
+			this.dragging = true;
+			void this.backend.startDrag();
+		});
 		// the name leaves space on the left where the intro logo "solidifies"
 		bar.appendChild(el("div", { cls: "xl-logo", text: "xyz.log" }));
 
@@ -1508,13 +2012,7 @@ class App {
 		this.config.tabs.forEach((t, i) => {
 			const tab = el("button", { cls: `xl-tab ${!this.badView && i === this.activeTab ? "is-active" : ""}`, text: t.name });
 			tab.onclick = () => {
-				const wasBad = this.badView;
-				this.badView = false;
-				if (i === this.activeTab) {
-					if (wasBad) this.render();
-					return;
-				}
-				this.slideDir = i > this.activeTab ? 1 : -1;
+				if (!this.edit) return turnPage(this.body, i, this.pages);
 				this.activeTab = i;
 				this.config.activeTab = i;
 				this.saveConfig();
@@ -1558,42 +2056,50 @@ class App {
 		}
 		badTab.appendChild(el("span", { text: "Bad habits" }));
 		badTab.onclick = () => {
-			if (android) {
-				if (this.badView) return;
-				this.badView = true;
-			} else {
-				// desktop: open the editor (the dock is toggled by the checkbox)
-				this.badManager = true;
-			}
+			if (android) return turnPage(this.body, this.config.tabs.length, this.pages);
+			// desktop: open the editor (the dock is toggled by the checkbox)
+			this.badManager = true;
 			this.render();
 		};
 		tabs.appendChild(badTab);
 		bar.appendChild(tabs);
 
 		const actions = el("div", { cls: "xl-actions" });
-		const editBtn = el("button", { cls: `xl-icon-btn ${this.edit ? "is-on" : ""}`, text: this.edit ? "✓" : "✎", attr: { title: this.config.lang === "it" ? "Modifica layout" : "Edit layout" } });
-		editBtn.onclick = () => {
-			this.edit = !this.edit;
-			this.render();
-		};
-		const gear = el("button", { cls: "xl-icon-btn", text: "⚙", attr: { title: "Setup" } });
-		gear.onclick = () => {
-			this.showSettings = true;
-			this.render();
-		};
-		// the layout editor is for the modular desktop grid; mobile has fixed tabs
-		const chrome = this.backend.platform === "android" ? [gear] : [editBtn, gear];
-		actions.append(...chrome, ...this.winButtons());
+		if (!android) {
+			const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+			const on = this.config.lockView;
+			const pin = el("button", {
+				cls: "xl-tab xl-tab-lock",
+				attr: { type: "button", "aria-pressed": String(on), title: T("Resta su questa vista e nascondi questa barra. Si toglie dalle impostazioni (⚙)", "Stay on this view and hide this bar. To undo it, open the settings (⚙)") },
+			}, [
+				el("span", { cls: `xl-tab-check ${on ? "is-on" : ""}`, text: on ? "✓" : "" }),
+				el("span", { text: T("Fissa questa vista", "Pin this view") }),
+			]);
+			pin.onclick = () => this.setLockView(!this.config.lockView);
+			actions.append(pin);
+		}
+		actions.append(...this.chromeKeys(), ...this.winButtons());
 		bar.appendChild(actions);
 		return bar;
 	}
 
 	private addTileBar(): HTMLElement {
 		const bar = el("div", { cls: "xl-addtile" });
-		bar.appendChild(el("span", { cls: "xl-addtile-label", text: this.config.lang === "it" ? "Aggiungi riquadro:" : "Add tile:" }));
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		bar.appendChild(
+			el("div", {
+				cls: "xl-addtile-hint",
+				text: T(
+					"Stai modificando il layout di questa vista: trascina i riquadri per spostarli, W e H ne cambiano larghezza e altezza, ✕ li toglie. ✓ in alto per finire.",
+					"You are arranging this view: drag the tiles to move them, W and H set their width and height, ✕ removes them. ✓ at the top when you are done."
+				),
+			})
+		);
+		bar.appendChild(el("span", { cls: "xl-addtile-label", text: T("Aggiungi:", "Add:") }));
 		(Object.keys(TILE_META) as TileType[]).forEach((type) => {
 			const meta = TILE_META[type];
-			const btn = el("button", { cls: "xl-addtile-btn", text: `${meta.icon} ${this.config.lang === "it" ? meta.it : meta.en}` });
+			const btn = el("button", { cls: "xl-addtile-btn", html: iconHtml(meta.icon, 13)! });
+			btn.appendChild(el("span", { text: this.config.lang === "it" ? meta.it : meta.en }));
 			btn.onclick = () => {
 				this.tab().tiles.push(newTile(type));
 				this.saveConfig();
@@ -1605,21 +2111,18 @@ class App {
 	}
 
 	private grid(): HTMLElement {
-		const slide = this.slideDir > 0 ? "xl-slide-r" : this.slideDir < 0 ? "xl-slide-l" : "";
-		this.slideDir = 0;
-		const grid = el("div", { cls: `xl-grid ${this.edit ? "is-edit" : ""} ${slide}` });
+		const grid = el("div", { cls: `xl-grid ${this.edit ? "is-edit" : ""}` });
 		grid.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
 		const tiles = this.tab().tiles;
 		tiles.forEach((tile, i) => grid.appendChild(this.tileEl(tile, i)));
 		if (tiles.length === 0) {
 			grid.appendChild(el("div", { cls: "xl-empty", text: this.config.lang === "it" ? "Nessun riquadro. Attiva ✎ e aggiungine uno." : "No tiles. Enable ✎ and add one." }));
 		}
-		this.attachSwipe(grid);
 		return grid;
 	}
 
 	private tileEl(tile: Tile, index: number): HTMLElement {
-		const node = el("div", { cls: "xl-tile" });
+		const node = el("div", { cls: "xl-tile", attr: { "data-tile": tile.type } });
 		node.style.gridColumn = `span ${Math.min(tile.w, COLS)}`;
 		node.style.gridRow = `span ${tile.h}`;
 
@@ -1780,45 +2283,71 @@ class App {
 
 	/* ---------- swipe between tabs (touch / narrow screens) ---------- */
 
-	private attachSwipe(surface: HTMLElement): void {
-		let x0 = 0;
-		let y0 = 0;
-		surface.addEventListener("touchstart", (e) => {
-			x0 = e.touches[0].clientX;
-			y0 = e.touches[0].clientY;
-		}, { passive: true });
-		surface.addEventListener("touchend", (e) => {
-			const dx = e.changedTouches[0].clientX - x0;
-			const dy = e.changedTouches[0].clientY - y0;
-			if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-			this.swipeTo(dx < 0 ? 1 : -1);
-		}, { passive: true });
+	/** The sections one beside the other: `config.tabs`, then on the phone the bad habits. */
+	private readonly pages: PagerHost = {
+		index: () => (this.badView ? this.config.tabs.length : this.activeTab),
+		count: () => this.config.tabs.length + (this.backend.platform === "android" ? 1 : 0),
+		build: (i) => {
+			const [bad, tab] = [this.badView, this.activeTab];
+			this.showPage(i);
+			const page = this.pageBody();
+			this.badView = bad;
+			this.activeTab = tab;
+			// where it was left
+			requestAnimationFrame(() => this.restoreScroll(this.pageScroll.get(i) ?? [], page));
+			return page;
+		},
+		tabs: () => [...this.root.querySelectorAll<HTMLElement>(".xl-topbar .xl-tab:not(.xl-tab-add)")],
+		begin: () => {
+			this.turning = true;
+			this.pageScroll.set(this.pages.index(), this.snapshotScroll(this.body));
+		},
+		end: (i, page, changed) => {
+			this.turning = false;
+			this.body = page;
+			if (changed) {
+				this.showPage(i);
+				this.config.activeTab = this.activeTab;
+				this.saveConfig();
+			}
+			if (this.renderAsked) this.render();
+		},
+		commit: () => buzz(8),
+	};
+	/** the page on screen */
+	private body!: HTMLElement;
+	/** a page is on the move: what would redraw it waits */
+	private turning = false;
+	private renderAsked = false;
+	private readonly pageScroll = new Map<number, Array<[string, number]>>();
+
+	private showPage(i: number): void {
+		this.badView = i >= this.config.tabs.length;
+		if (!this.badView) this.activeTab = i;
 	}
 
-	/** Step one tab on a horizontal swipe, across the config tabs followed by the
-	    Bad-habits view as a virtual last tab, so every screen is reachable by swipe. */
-	private swipeTo(dir: 1 | -1): void {
-		const n = this.config.tabs.length;
-		const cur = this.badView ? n : this.activeTab;
-		const next = cur + dir;
-		if (next < 0 || next > n) return;
-		this.slideDir = dir;
-		if (next === n) {
-			this.badView = true;
-		} else {
-			this.badView = false;
-			this.activeTab = next;
-			this.config.activeTab = next;
-			this.saveConfig();
-		}
-		this.render();
+	/** What is under the bar. */
+	private pageBody(): HTMLElement {
+		const t = this.tab();
+		let page: HTMLElement;
+		if (this.badView) {
+			// the phone's Bad habits tab
+			page = this.badPanel(true);
+			page.classList.add("xl-badpanel-full");
+		} else if (!this.edit && t.tiles.length >= 2) {
+			// a multi-tile tab (the Overview) uses the resizable split + bad-habits dock;
+			// single-tile tabs (and edit mode) keep the plain grid
+			page = this.overviewBody(t.tiles);
+		} else page = this.grid();
+		if (this.config.lockView && !this.edit && this.backend.platform !== "android") this.keysInHeading(page);
+		if (!this.edit) attachPager(page, this.pages);
+		return page;
 	}
 
 	/* ---------- settings ---------- */
 
 	private settingsOverlay(): HTMLElement {
-		const lang = this.config.lang;
-		const T = (it: string, en: string) => (lang === "it" ? it : en);
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
 		const overlay = el("div", { cls: "xl-overlay" });
 		overlay.onclick = (e) => {
 			if (e.target === overlay) {
@@ -1826,8 +2355,66 @@ class App {
 				this.render();
 			}
 		};
+		const panel = this.settingsPanel();
+		panel.prepend(el("h2", { cls: "xl-settings-title", text: "Setup" }));
+		const close = el("button", { cls: "xl-set-close", text: T("Chiudi", "Close") });
+		close.onclick = () => {
+			this.showSettings = false;
+			this.render();
+		};
+		panel.appendChild(close);
+		overlay.appendChild(panel);
+		return overlay;
+	}
+
+	private gapRows(moving?: (key: "taskGap" | "habitGap") => void): HTMLElement[] {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const gap = (key: "taskGap" | "habitGap", label: string) =>
+			this.sliderRow(label, this.config[key], 0, 12, (v) => {
+				this.config[key] = v;
+				this.applyTheme();
+				this.backend.previewConfig(this.config);
+				moving?.(key);
+			}, () => this.saveConfig(), " px");
+		return [gap("taskGap", T("Spazio tra i task", "Task spacing")), gap("habitGap", T("Spazio tra gli habit", "Habit spacing"))];
+	}
+
+	/** Phone: the row spacing in a low panel, with the list in full sight above it. */
+	private fitRows(): void {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		this.showSettings = false;
+		this.badView = false;
+		this.render();
+		document.querySelector(".xl-fit")?.remove();
+		const show = (key: "taskGap" | "habitGap") => {
+			// the list that changes is the one to look at
+			const page = key === "taskGap" ? 0 : 1;
+			if (this.pages.index() !== page) turnPage(this.body, page, this.pages);
+		};
+		const bar = el("div", { cls: "xl-fit" }, this.gapRows(show));
+		const close = () => {
+			bar.classList.add("is-leaving");
+			window.setTimeout(() => bar.remove(), 200);
+		};
+		const reset = el("button", { cls: "xl-set-btn", text: T("Predefinito", "Default") });
+		reset.onclick = () => {
+			this.config.taskGap = this.config.habitGap = 3;
+			this.applyTheme();
+			this.saveConfig();
+			bar.querySelectorAll(".xl-set-row").forEach((r) => r.remove());
+			bar.prepend(...this.gapRows(show));
+		};
+		const done = el("button", { cls: "xl-set-btn xl-fit-done", text: T("Fatto", "Done") });
+		done.onclick = close;
+		bar.appendChild(el("div", { cls: "xl-fit-keys" }, [reset, done]));
+		document.body.appendChild(bar);
+	}
+
+	/** Every setting, in the sheet on the phone and in its own window on the PC. */
+	private settingsPanel(): HTMLElement {
+		const lang = this.config.lang;
+		const T = (it: string, en: string) => (lang === "it" ? it : en);
 		const panel = el("div", { cls: "xl-settings" });
-		panel.appendChild(el("h2", { cls: "xl-settings-title", text: "Setup" }));
 
 		// data folder
 		const folderRow = el("div", { cls: "xl-set-row" });
@@ -1835,13 +2422,8 @@ class App {
 		const folderVal = el("span", { cls: "xl-set-folder", text: this.config.folder || T("(non impostata)", "(not set)") });
 		const pick = el("button", { cls: "xl-set-btn", text: T("Scegli…", "Pick…") });
 		pick.onclick = async () => {
-			const f = await this.backend.pickFolder();
-			if (f) {
-				this.config.folder = f;
-				folderVal.textContent = f;
-				this.saveConfig();
-				await this.reload();
-			}
+			const f = await this.pickVault();
+			if (f) folderVal.textContent = f;
 		};
 		folderRow.append(folderVal, pick);
 		panel.appendChild(folderRow);
@@ -1852,6 +2434,10 @@ class App {
 			const unlink = el("button", { cls: "xl-set-btn xl-set-danger", text: T("Scollega", "Unlink") });
 			unlink.onclick = () => {
 				this.config.folder = "";
+				if (VIEW === "settings") {
+					void this.backend.setConfig(this.config).then(() => this.backend.closeSettings());
+					return;
+				}
 				this.saveConfig();
 				this.showSettings = false;
 				this.render();
@@ -1859,6 +2445,8 @@ class App {
 			unlinkRow.appendChild(unlink);
 			panel.appendChild(unlinkRow);
 		}
+
+		this.syncRows(panel);
 
 		// lingua
 		panel.appendChild(
@@ -1889,10 +2477,11 @@ class App {
 			this.selectRow(
 				T("Sorgente accent", "Accent source"),
 				[
+					["neutral", T("Neutro (predefinito)", "Neutral (default)")],
 					["obsidian", "Obsidian"],
 					["windows", "Windows"],
 					["custom", T("Personalizzato", "Custom")],
-				],
+				].filter(([v]) => v !== "windows" || this.backend.platform !== "android") as [string, string][],
 				this.config.accentSource,
 				async (v) => {
 					this.config.accentSource = v as typeof this.config.accentSource;
@@ -1909,11 +2498,24 @@ class App {
 			color.oninput = () => {
 				this.config.accent = color.value;
 				this.applyTheme();
+				this.backend.previewConfig(this.config);
 			};
 			color.onchange = () => this.saveConfig();
 			accentRow.appendChild(color);
 			panel.appendChild(accentRow);
 		}
+		if (this.backend.platform === "android") {
+			panel.appendChild(this.widgetRow(T("Impostazioni widget", "Widget settings"), T("Apri", "Open")));
+		}
+
+		// how far apart the rows are, each list on its own
+		if (this.backend.platform === "android") {
+			const row = el("div", { cls: "xl-set-row" });
+			const open = el("button", { cls: "xl-set-btn", text: T("Regola", "Adjust") });
+			open.onclick = () => this.fitRows();
+			row.append(el("span", { cls: "xl-set-label", text: T("Spazio tra le righe", "Row spacing") }), open);
+			panel.appendChild(row);
+		} else panel.append(...this.gapRows());
 
 		// desktop window chrome: background opacity, pin-to-desktop gadget, start on
 		// boot — none of these apply to a full-screen Android app
@@ -1923,8 +2525,16 @@ class App {
 				this.sliderRow(T("Opacità sfondo", "Background opacity"), this.config.opacity, 20, 100, (v) => {
 					this.config.opacity = v;
 					this.applyTheme();
+					this.backend.previewConfig(this.config);
 					void this.backend.setOpacity(v);
 				}, () => this.saveConfig())
+			);
+
+			panel.appendChild(
+				this.toggleRow(T("Fissa la vista, senza barra in alto", "Pin the view, without the top bar"), this.config.lockView, (on) => {
+					this.config.lockView = on;
+					this.saveConfig();
+				})
 			);
 
 			// toggles nativi
@@ -1947,6 +2557,7 @@ class App {
 			this.toggleRow(T("Notifiche promemoria", "Reminder notifications"), this.config.notifications, (on) => {
 				this.config.notifications = on;
 				this.saveConfig();
+				if (VIEW === "settings") return; // the widget has the tasks, and does it
 				if (on) void this.backend.syncReminders(collectReminders(this.data));
 				else void this.backend.syncReminders([]);
 			})
@@ -2002,15 +2613,14 @@ class App {
 		const impButtons = el("div", { cls: "xl-import-btns" });
 		const ttBtn = el("button", { cls: "xl-set-btn", text: "TickTick" });
 		ttBtn.onclick = () => {
-			this.importing = "ticktick";
+			if (VIEW === "settings") {
+				void this.backend.requestImport().then(() => this.backend.closeSettings());
+				return;
+			}
+			this.importing = true;
 			this.render();
 		};
-		const tdBtn = el("button", { cls: "xl-set-btn", text: "Todoist" });
-		tdBtn.onclick = () => {
-			this.importing = "todoist";
-			this.render();
-		};
-		impButtons.append(ttBtn, tdBtn);
+		impButtons.append(ttBtn);
 		importRow.appendChild(impButtons);
 		panel.appendChild(importRow);
 
@@ -2035,17 +2645,75 @@ class App {
 			text: "credits: eccerobot.xyz",
 		});
 		panel.appendChild(credit);
-
-		const close = el("button", { cls: "xl-set-close", text: T("Chiudi", "Close") });
-		close.onclick = () => {
-			this.showSettings = false;
-			this.render();
-		};
-		panel.appendChild(close);
-
-		overlay.appendChild(panel);
-		return overlay;
+		return panel;
 	}
+
+	/** Pick another vault folder and load it. */
+	private async pickVault(): Promise<string | null> {
+		const picked = await this.backend.pickFolder();
+		if (!picked) return null;
+		// Android hands back the vault's root: the data folder is somewhere inside
+		const folder =
+			this.backend.platform === "android"
+				? ((await this.backend.locateDataFolder(picked)) ?? (await this.backend.createDataFolderInVault(picked)))
+				: picked;
+		this.config.folder = folder;
+		this.saveConfig();
+		await this.reload();
+		return folder;
+	}
+
+	/** The linked folder is gone: say so and offer to link it again. */
+	private lostBanner(): HTMLElement {
+		const it = this.config.lang === "it";
+		const btn = el("button", { cls: "xl-set-btn", text: it ? "Ricollega" : "Link again" });
+		btn.onclick = () => void this.pickVault();
+		return el("div", { cls: "xl-lost", attr: { role: "alert" } }, [
+			el("span", { text: it ? "La cartella del vault è stata spostata o rinominata." : "The vault folder was moved or renamed." }),
+			btn,
+		]);
+	}
+
+	/** Settings: how the two devices stay in step. */
+	private syncRows(panel: HTMLElement): void {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		const android = this.backend.platform === "android";
+		const other = android ? T("PC", "PC") : T("telefono", "phone");
+		const box = el("div");
+		const paint = async () => {
+			const s = await this.backend.linkStatus();
+			if (!s) return;
+			clear(box);
+			box.appendChild(
+				this.toggleRow(T("Sync istantaneo in Wi-Fi", "Instant sync over Wi-Fi"), s.enabled, (on) => {
+					void this.backend.linkEnable(on).then(paint);
+				})
+			);
+			const state = !s.enabled
+				? T("Spento: le modifiche viaggiano solo con il sync del vault.", "Off: changes travel only with the vault's own sync.")
+				: s.state === "connected"
+					? T(`Collegato a ${s.device || other}.`, `Connected to ${s.device || other}.`)
+					: T(
+							`In cerca del ${other}. Intanto le modifiche viaggiano con il sync del vault.`,
+							`Looking for your ${other}. Meanwhile changes travel with the vault's own sync.`
+						);
+			box.appendChild(el("div", { cls: "xl-set-hint", text: state }));
+		};
+		void paint();
+		this.onLink = () => void paint();
+		panel.appendChild(box);
+	}
+
+	/** Android: a row that opens the options of the home-screen widgets */
+	private widgetRow(label: string, action: string): HTMLElement {
+		const row = el("div", { cls: "xl-set-row" });
+		const btn = el("button", { cls: "xl-set-btn", text: action });
+		btn.onclick = () => void this.backend.widgetSettings();
+		row.append(el("span", { cls: "xl-set-label", text: label }), btn);
+		return row;
+	}
+	/** repaints the sync rows while Settings is open */
+	private onLink: (() => void) | null = null;
 
 	private selectRow(label: string, options: [string, string][], value: string, onChange: (v: string) => void): HTMLElement {
 		const row = el("div", { cls: "xl-set-row" });
@@ -2061,12 +2729,15 @@ class App {
 		return row;
 	}
 
-	private sliderRow(label: string, value: number, min: number, max: number, onInput: (v: number) => void, onDone: () => void): HTMLElement {
+	private sliderRow(label: string, value: number, min: number, max: number, onInput: (v: number) => void, onDone: () => void, unit = "%"): HTMLElement {
 		const row = el("div", { cls: "xl-set-row" });
-		row.appendChild(el("span", { cls: "xl-set-label", text: `${label}: ${value}%` }));
+		row.appendChild(el("span", { cls: "xl-set-label", text: `${label}: ${value}${unit}` }));
 		const range = el("input", { attr: { type: "range", min: String(min), max: String(max), value: String(value) } }) as HTMLInputElement;
+		const fill = () => range.style.setProperty("--at", `${((Number(range.value) - min) / (max - min)) * 100}%`);
+		fill();
 		range.oninput = () => {
-			(row.firstChild as HTMLElement).textContent = `${label}: ${range.value}%`;
+			fill();
+			(row.firstChild as HTMLElement).textContent = `${label}: ${range.value}${unit}`;
 			onInput(Number(range.value));
 		};
 		range.onchange = onDone;
@@ -2089,5 +2760,6 @@ class App {
 }
 
 const rootEl = document.getElementById("app")!;
+installPress();
 const app = new App(rootEl);
 void app.init();

@@ -1,28 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- direct PC link -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
+        android:name=".App"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Xyzlog">
 
+        <!-- Turning the phone only lays the page out again: a restart would reload it, logo and all -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- the way back from the plugin's Sync screen: xyzlog://app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="xyzlog" android:host="app" />
+            </intent-filter>
         </activity>
 
-        <!-- Main widget: swipe between Habits and Tasks cards -->
+        <activity
+            android:name=".widget.WidgetSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Widget settings"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Xyzlog.Sheet">
+            <!-- also from the launcher, holding a widget -->
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.SortActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="Sort tasks"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Xyzlog.Sheet" />
+
+        <!-- Main widget: tasks and habits side by side, or one page each -->
         <receiver
             android:name=".widget.MainWidget"
             android:exported="true"
@@ -35,7 +72,7 @@
                 android:resource="@xml/main_widget_info" />
         </receiver>
 
-        <!-- Bad-habits widget: swipe between tracked bad habits -->
+        <!-- Bad-habits widget: every tracked bad habit at once -->
         <receiver
             android:name=".widget.BadWidget"
             android:exported="true"
@@ -48,7 +85,7 @@
                 android:resource="@xml/bad_widget_info" />
         </receiver>
 
-        <!-- Taps coming from the widgets' StackView items -->
+        <!-- Taps coming from the widgets -->
         <receiver
             android:name=".widget.WidgetActionReceiver"
             android:exported="false">
@@ -58,14 +95,24 @@
         </receiver>
 
         <service
-            android:name=".widget.MainWidgetService"
+            android:name=".link.LinkService"
             android:exported="false"
-            android:permission="android.permission.BIND_REMOTEVIEWS" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the tracker files in step with the user's own PC over the local network" />
+        </service>
 
-        <service
-            android:name=".widget.BadWidgetService"
+        <!-- What is being typed survives a turn of the phone -->
+        <activity
+            android:name=".widget.QuickSheetActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
             android:exported="false"
-            android:permission="android.permission.BIND_REMOTEVIEWS" />
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Xyzlog.Sheet"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
 
         <receiver
             android:name=".notify.ReminderReceiver"
@@ -80,6 +127,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

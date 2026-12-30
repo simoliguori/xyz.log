@@ -6,6 +6,10 @@ import {
 	groupTodos,
 	groupTodosByFolder,
 	groupTodosBySource,
+	habitCategories,
+	splitPinned,
+	type OverduePlace,
+	withSubtasks,
 	Habit,
 	HabitView,
 	Lang,
@@ -16,34 +20,37 @@ import {
 	TrackerData,
 	ui,
 	groupLabel,
+	branches,
 	type TodoGroupId,
 } from "@xyzlog/core";
 import { clear, el, renderRich } from "./dom";
 import { openContextMenu, type MenuEntry } from "./ctxmenu";
+import { openRemindersPopup, reminderChip } from "./pickers";
 import { dateButton, timeButton, type DateFormat } from "./datefmt";
 import { NF, PRIO_BTN_GLYPH, PRIO_PICK, PRIO_VAR } from "./nf";
 import { analyze, quickParse, type PrioKey } from "./quickadd";
-import { sortComparator, type TodoSort } from "./sort";
+import { OVERDUE_PLACES, overdueLabel, sortComparator, sortLabel, TODO_SORTS, type TodoSort } from "./sort";
+import { dragToOrder } from "./dragorder";
 
-/** quick-add priority keyword → app Priority ("medium" is treated as no priority,
-    matching the picker). */
+/** quick-add priority keyword → app Priority */
 const PRIO_FROM_KEY: Record<PrioKey, Priority> = {
 	highest: Priority.Highest,
 	high: Priority.High,
-	medium: Priority.None,
 	low: Priority.Low,
 	lowest: Priority.Lowest,
 };
-import { iconHtml, lucideSvg } from "./icons";
-import { playAdd, playComplete, playUncomplete } from "./sfx";
+import { iconHtml, lucideSvg, NO_ICON } from "./icons";
+import { buzz, celebrate, nudge, sparks } from "./press";
+import { pourSlices, setSlices, tickSlice } from "./slices";
+import { playAdd, playComplete, playUncomplete, playStep } from "./sfx";
 
 /** Collapse the element (height → 0) then run `fn`, like in the plugin. */
-function collapseThenRun(node: HTMLElement, fn: () => void): void {
+function collapseThenRun(node: HTMLElement, fn: () => void, ms = 220): void {
 	node.style.maxHeight = `${node.scrollHeight}px`;
 	node.style.overflow = "hidden";
 	void node.offsetHeight; // reflow
 	node.classList.add("xl-collapsing");
-	window.setTimeout(fn, 220);
+	window.setTimeout(fn, ms);
 }
 
 /** Obsidian wiki-embed `![[path]]` (optional `|alias`) or markdown image `![](path)`. */
@@ -116,17 +123,20 @@ export interface Store {
 	toggleHabit(id: string, date: string): void;
 	incrementHabit(id: string, date: string): void;
 	decrementHabit(id: string, date: string): void;
+	/** back to none for that day */
+	clearHabit(id: string, date: string): void;
 	toggleTodo(todo: Todo): void;
+	/** with its description and its subtasks */
 	deleteTodo(todo: Todo): void;
+	/** a subtask becomes a task of its own */
+	liftTodo(todo: Todo): void;
 	updateTodo(
 		todo: Todo,
-		fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null }
+		fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null; pinned?: boolean }
 	): void;
-	addTodo(text: string, prio: Priority, due: string | null, time: string | null): void;
-	/** add a task inserted at the position the given sort dictates (draggable mode) */
-	addTodoSorted(text: string, prio: Priority, due: string | null, time: string | null, sort: TodoSort): void;
-	/** persist a manual order (list of task line numbers, new order) into Todo.md */
-	reorderTodos(orderedLineNos: number[]): void;
+	/** the pinned tasks as they were put in order, by their lines */
+	orderPins(lines: string[]): void;
+	addTodo(text: string, prio: Priority, due: string | null, time: string | null, pinned?: boolean): void;
 	addHabit(name: string, icon?: string): void;
 	deleteHabit(id: string): void;
 	setHabitFields(id: string, fields: Record<string, string | number>): void;
@@ -143,6 +153,8 @@ export interface Store {
 	setCategoryName(icon: string, name: string): void;
 	/** change a category's icon (reassigns every member habit) */
 	setCategoryIcon(oldIcon: string, newIcon: string): void;
+	/** delete a category: its habits stay, without one */
+	deleteCategory(icon: string): void;
 	/** persist a new habit order (list of habit ids); also reorders categories */
 	reorderHabits(orderedIds: string[]): void;
 }
@@ -153,27 +165,36 @@ export interface RenderCtx {
 	today: string;
 	/** logical "today" for habits, honouring the custom end-of-day time */
 	habitToday: string;
+	/** the day whose habits are shown and ticked: today, or one before it */
+	habitDay: string;
+	setHabitDay: (day: string) => void;
 	lang: Lang;
 	dateFormat: DateFormat;
 	sort: TodoSort;
-	draggable: boolean;
 	/** pin overdue tasks on top in every sort mode */
-	overdueTop: boolean;
+	overduePlace: OverduePlace;
+	overdueNewest: boolean;
 	/** whether the docked bad-habits strip window is currently shown */
 	badStripShown: boolean;
 	setTodoSort: (s: TodoSort) => void;
-	setTodoDraggable: (on: boolean) => void;
-	setOverdueTop: (on: boolean) => void;
+	setOverduePlace: (place: OverduePlace) => void;
+	setOverdueNewest: (on: boolean) => void;
 	store: Store;
 	expanded: Set<string>;
 	settingsOpen: Set<string>;
 	/** ids of task groups the user has collapsed (persist across re-renders) */
 	collapsedGroups: Set<string>;
+	setCollapsed: (key: string, closed: boolean) => void;
+	/** the order as it is now: the sort menu stays open while it changes */
+	order: () => { sort: TodoSort; overduePlace: OverduePlace; overdueNewest: boolean };
 	heatmapWeeks: number;
 	rerender: () => void;
 	/** opens a task's edit popup (implemented by the app) */
-	editTodo: (todo: Todo) => void;
-	/** opens the lucide icon picker (implemented by the app) */
+	/** `nest` opens it on its subtasks ("add") or on the choice of its parent ("under") */
+	editTodo: (todo: Todo, nest?: "add" | "under") => void;
+	/** opens the sheet that makes a new category; `done` gets its icon */
+	newCategory: (done: (icon: string) => void) => void;
+	/** opens the icon picker for a category (implemented by the app) */
 	pickIcon: (current: string, onChoose: (icon: string) => void) => void;
 	/** opens a vault note in Obsidian (path without `.md`) */
 	openNote: (source: string) => void;
@@ -186,7 +207,6 @@ export interface RenderCtx {
 const PRIO_CLASS: Record<Priority, string> = {
 	[Priority.Highest]: "xl-prio-highest",
 	[Priority.High]: "xl-prio-high",
-	[Priority.Medium]: "xl-prio-medium",
 	[Priority.None]: "xl-prio-none",
 	[Priority.Low]: "xl-prio-low",
 	[Priority.Lowest]: "xl-prio-lowest",
@@ -242,9 +262,49 @@ export function renderStats(host: HTMLElement, ctx: RenderCtx): void {
 
 /* ---------------- Habits ---------------- */
 
+/** which way the day just changed: the rows come in from that side */
+let dayMove: "" | "back" | "on" = "";
+
+function showDay(ctx: RenderCtx, day: string): void {
+	if (day === ctx.habitDay || day > ctx.habitToday) return;
+	dayMove = day < ctx.habitDay ? "back" : "on";
+	ctx.setHabitDay(day);
+}
+
+/** The days a habit can still be ticked on: one back, one on, and the day's name in the
+    middle, which goes back to today. */
+function daySwitch(ctx: RenderCtx): HTMLElement {
+	const it = ctx.lang === "it";
+	const past = ctx.habitDay < ctx.habitToday;
+	const [y, m, d] = ctx.habitDay.split("-").map(Number);
+	const name = !past
+		? ui("today", ctx.lang)
+		: ctx.habitDay === addDays(ctx.habitToday, -1)
+		? it ? "Ieri" : "Yesterday"
+		: new Date(y, m - 1, d).toLocaleDateString(locale(ctx.lang), { weekday: "short", day: "numeric", month: "short" });
+	const key = (icon: string, label: string, days: number, off = false) => {
+		const b = el("button", { cls: "xl-day-key", html: iconHtml(icon, 14)!, attr: { type: "button", title: label, "aria-label": label } }) as HTMLButtonElement;
+		b.disabled = off;
+		b.onclick = () => showDay(ctx, addDays(ctx.habitDay, days));
+		return b;
+	};
+	const label = el("button", { cls: "xl-day-name", attr: { type: "button", title: past ? (it ? "Torna a oggi" : "Back to today") : "" } }, [
+		el("span", { cls: dayMove ? `xl-day-${dayMove}` : "", text: name }),
+	]) as HTMLButtonElement;
+	label.disabled = !past;
+	label.onclick = () => showDay(ctx, ctx.habitToday);
+	return el("div", { cls: `xl-day${past ? " is-past" : ""}` }, [
+		key("lucide-chevron-left", it ? "Giorno prima" : "Day before", -1),
+		label,
+		key("lucide-chevron-right", it ? "Giorno dopo" : "Day after", 1, !past),
+	]);
+}
+
 export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true): void {
 	const section = el("div", { cls: "xl-section" });
-	section.appendChild(sectionTitle(ui("habits", ctx.lang)));
+	const head = el("div", { cls: "xl-section-head" }, [sectionTitle(ui("habits", ctx.lang))]);
+	if (ctx.data.habits.length) head.appendChild(daySwitch(ctx));
+	section.appendChild(head);
 	if (withAdd) section.appendChild(habitAddForm(ctx));
 
 	if (ctx.data.habits.length === 0) {
@@ -252,9 +312,10 @@ export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true):
 		host.appendChild(section);
 		return;
 	}
-	const list = el("div", { cls: "xl-habit-scroll" });
+	const list = el("div", { cls: `xl-habit-scroll${dayMove ? ` xl-day-${dayMove}` : ""}` });
+	dayMove = "";
 	const it = ctx.lang === "it";
-	const groups = buildHabitGroups(ctx.data, ctx.habitToday);
+	const groups = buildHabitGroups(ctx.data, ctx.habitToday, ctx.habitDay);
 	const flatIds = (order: number[]): string[] => order.flatMap((i) => groups[i].habits.map((v) => v.habit.id));
 
 	// Whole groups are draggable to reorder (grab a category anywhere, or a lone
@@ -308,8 +369,7 @@ export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true):
 			const cs = group.category;
 			const cat = el("div", { cls: "xl-category" });
 			const iconSvg = iconHtml(cs.icon, 13);
-			const iconEl = el("span", { cls: "xl-category-icon xl-cat-editable", html: iconSvg ?? "", attr: { title: it ? "Cambia icona" : "Change icon" } });
-			if (!iconSvg) iconEl.textContent = "◆";
+			const iconEl = el("span", { cls: "xl-category-icon xl-cat-editable", html: iconSvg ?? iconHtml(NO_ICON, 13)!, attr: { title: it ? "Cambia icona" : "Change icon" } });
 			iconEl.onclick = (e) => {
 				e.stopPropagation();
 				ctx.pickIcon(cs.icon, (newIcon) => {
@@ -322,12 +382,24 @@ export function renderHabits(host: HTMLElement, ctx: RenderCtx, withAdd = true):
 				startCategoryRename(nameEl, cs.icon, cs.name, ctx);
 			};
 			const grip = el("span", { cls: "xl-cat-grip", text: "⠿", attr: { "aria-hidden": "true", title: it ? "Trascina per riordinare" : "Drag to reorder" } });
+			const changeIcon = () => iconEl.click();
 			const head = el("div", { cls: "xl-category-head" }, [
 				grip,
 				iconEl,
 				nameEl,
 				el("span", { cls: "xl-group-count", text: String(group.habits.length) }),
 			]);
+			head.oncontextmenu = (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				openContextMenu(e.clientX, e.clientY, [
+					{ label: it ? "Rinomina" : "Rename", icon: NF.edit, onClick: () => startCategoryRename(nameEl, cs.icon, cs.name, ctx) },
+					{ label: it ? "Cambia icona…" : "Change icon…", iconHtml: iconHtml(cs.icon, 14) ?? undefined, onClick: changeIcon },
+					null,
+					// the habits stay: only the group goes
+					{ label: it ? "Elimina categoria" : "Delete category", hint: it ? "le abitudini restano" : "habits stay", icon: NF.trash, danger: true, onClick: () => ctx.store.deleteCategory(cs.icon) },
+				]);
+			};
 			cat.appendChild(head);
 			const body = el("div", { cls: "xl-category-body" });
 			for (const v of group.habits) body.appendChild(habitRow(v, ctx));
@@ -370,100 +442,75 @@ function startCategoryRename(nameEl: HTMLElement, icon: string, name: string, ct
 	input.onblur = () => commit(true);
 }
 
+/** The categories to choose from, by name; the last entry makes a new one. */
+function categoryChoices(current: string, ctx: RenderCtx, choose: (icon: string) => void): MenuEntry[] {
+	const it = ctx.lang === "it";
+	const all = habitCategories(ctx.data);
+	return [
+		{ checked: !all.some((c) => c.icon === current), label: it ? "Nessuna categoria" : "No category", iconHtml: iconHtml(NO_ICON, 14)!, onClick: () => choose("") },
+		...all.map((c) => ({
+			checked: c.icon === current,
+			label: c.name,
+			iconHtml: iconHtml(c.icon, 14) ?? iconHtml(NO_ICON, 14)!,
+			hint: String(c.count),
+			onClick: () => choose(c.icon),
+		})),
+		null,
+		{ checked: false, label: it ? "Nuova categoria…" : "New category…", icon: NF.plus, onClick: () => ctx.newCategory(choose) },
+	];
+}
+
+/** A button that says which category it is, icon and name, and opens the choice. */
+function categoryButton(cls: string, current: string, ctx: RenderCtx, choose: (icon: string) => void): HTMLElement {
+	const it = ctx.lang === "it";
+	const now = habitCategories(ctx.data).find((c) => c.icon === current);
+	const btn = el("button", { cls: `${cls} ${now ? "is-set" : ""}`, attr: { type: "button", title: it ? "Categoria dell'abitudine" : "The habit's category" } }, [
+		el("span", { cls: "xl-cat-ico", html: iconHtml(now?.icon, 15) ?? iconHtml(NO_ICON, 15)! }),
+		el("span", { cls: "xl-cat-name", text: now?.name ?? (it ? "Categoria" : "Category") }),
+		el("span", { cls: "xl-cat-caret", text: "▾", attr: { "aria-hidden": "true" } }),
+	]);
+	btn.onclick = (e) => {
+		e.stopPropagation();
+		const r = btn.getBoundingClientRect();
+		openContextMenu(r.left, r.bottom + 4, categoryChoices(now?.icon ?? "", ctx, choose));
+	};
+	return btn;
+}
+
+/** The habit being written. It lives out here because the page is redrawn while the category is
+    being chosen; the category stays for the next habit, since they are often added in a row. */
+const newHabit = { name: "", icon: "" };
+
 function habitAddForm(ctx: RenderCtx): HTMLElement {
 	const form = el("div", { cls: "xl-add" });
-	let chosenIcon = "";
-	const iconBtn = el("button", { cls: "xl-add-icon", attr: { title: ctx.lang === "it" ? "Scegli un'icona" : "Choose an icon" } });
-	const refreshIcon = () => {
-		const svg = chosenIcon ? iconHtml(chosenIcon, 15) : null;
-		if (svg) iconBtn.innerHTML = svg;
-		else iconBtn.textContent = "◆";
-	};
-	refreshIcon();
-	iconBtn.onclick = () => ctx.pickIcon(chosenIcon, (icon) => { chosenIcon = icon; refreshIcon(); });
-
+	const cat = categoryButton("xl-add-cat", newHabit.icon, ctx, (icon) => {
+		newHabit.icon = icon;
+		ctx.rerender();
+	});
 	const input = el("input", {
 		cls: "xl-add-text",
-		attr: { type: "text", placeholder: ui("newHabit", ctx.lang) },
+		attr: { type: "text", placeholder: ui("newHabit", ctx.lang), value: newHabit.name },
 	}) as HTMLInputElement;
-	const btn = el("button", { cls: "xl-add-btn", text: "+" });
+	input.oninput = () => (newHabit.name = input.value);
+	const btn = el("button", { cls: "xl-add-btn", html: lucideSvg("plus", 20)!, attr: { title: ui("add", ctx.lang), "aria-label": ui("add", ctx.lang) } });
 	const submit = () => {
 		const name = input.value.trim();
 		if (!name) return;
-		ctx.store.addHabit(name, chosenIcon || undefined);
-		input.value = "";
-		chosenIcon = "";
-		refreshIcon();
+		newHabit.name = "";
+		playAdd();
+		// a category deleted meanwhile is not brought back
+		ctx.store.addHabit(name, habitCategories(ctx.data).find((c) => c.icon === newHabit.icon)?.icon);
 	};
 	btn.onclick = submit;
 	input.onkeydown = (e) => {
 		if (e.key === "Enter") submit();
 	};
-	form.append(iconBtn, input, btn);
+	form.append(cat, input, btn);
 	return form;
 }
 
-let pieSeq = 0;
-type Pt = [number, number];
-/** Sutherland–Hodgman clip of a convex polygon against the half-plane f(p) >= 0. */
-function clipHalfPlane(poly: Pt[], f: (p: Pt) => number): Pt[] {
-	const out: Pt[] = [];
-	for (let i = 0; i < poly.length; i++) {
-		const a = poly[i];
-		const b = poly[(i + 1) % poly.length];
-		const fa = f(a);
-		const fb = f(b);
-		if (fa >= 0) out.push(a);
-		if ((fa >= 0) !== (fb >= 0)) {
-			const t = fa / (fa - fb);
-			out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
-		}
-	}
-	return out;
-}
-/** The i-th of `n` diagonal (anti-diagonal) bands across the 100×100 box, as an SVG
-    polygon `points` string. Band i covers x+y ∈ [i/n·200, (i+1)/n·200]. */
-function slicePoints(i: number, n: number): string {
-	const a = (i / n) * 200;
-	const b = ((i + 1) / n) * 200;
-	let poly: Pt[] = [
-		[0, 0],
-		[100, 0],
-		[100, 100],
-		[0, 100],
-	];
-	poly = clipHalfPlane(poly, (p) => p[0] + p[1] - a);
-	poly = clipHalfPlane(poly, (p) => b - p[0] - p[1]);
-	return poly.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-}
-/** The counter BOX is split into `goal` diagonal slices by faint grey oblique lines
-    (always visible, even at 0). `count` slices are filled in, growing diagonally from
-    the lower-left corner — so e.g. 2×/day shows one oblique line, and completing one
-    fills the lower-left triangle. */
-function sliceCounter(count: number, goal: number): string {
-	const rx = 22; // rounded-square clip, matching the box's corner radius
-	const n = Math.max(1, goal);
-	const filled = Math.min(Math.max(0, count), n);
-	let slices = "";
-	for (let i = 0; i < n; i++) {
-		slices += `<polygon points="${slicePoints(i, n)}" class="xl-slice ${i < filled ? "is-on" : ""}"/>`;
-	}
-	let lines = "";
-	for (let i = 1; i < n; i++) {
-		const k = (i / n) * 200;
-		const seg = k <= 100 ? [k, 0, 0, k] : [100, k - 100, k - 100, 100];
-		lines += `<line x1="${seg[0]}" y1="${seg[1]}" x2="${seg[2]}" y2="${seg[3]}" class="xl-slice-line"/>`;
-	}
-	const id = `xl-sliceclip-${++pieSeq}`;
-	return `<svg viewBox="0 0 100 100" class="xl-slice-svg" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="${id}"><rect x="0" y="0" width="100" height="100" rx="${rx}"/></clipPath></defs><g clip-path="url(#${id})">${slices}${lines}</g></svg>`;
-}
-/** Light up the next diagonal slice on the live SVG with a diagonal wipe-in, then run
-    the mutation (which re-renders in final state) once the animation has played. */
-function animateSliceFill(counter: HTMLElement, nextIndex: number, fn: () => void): void {
-	const poly = counter.querySelectorAll(".xl-slice")[nextIndex];
-	if (poly) poly.classList.add("is-on", "xl-slice-anim");
-	window.setTimeout(fn, 280);
-}
+/** the tick gets to play before the page is redrawn */
+const TICK_MS = 440;
 
 function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	const { habit } = v;
@@ -483,40 +530,59 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 				counter.textContent = "✓";
 			} else {
 				// diagonal slices: faint oblique dividers always shown, filled diagonally
-				counter.classList.add("xl-count-slice");
-				counter.innerHTML = sliceCounter(v.countToday, habit.goal);
+				setSlices(counter, v.countToday, habit.goal);
 			}
 		} else {
 			counter.textContent = String(v.countToday);
 		}
-		const inc = () => ctx.store.incrementHabit(habit.id, ctx.habitToday);
+		const inc = () => ctx.store.incrementHabit(habit.id, ctx.habitDay);
 		counter.onclick = (e) => {
 			e.stopPropagation();
 			if (sliced) {
-				// goal-based (e.g. 2×/day): once complete, clicking again un-checks it —
-				// one step back, with the falling sound and the strike retracting
+				// goal-based (e.g. 2×/day): once complete, clicking again empties the box, to
+				// count again from none — with the falling sound and the strike retracting
 				if (v.doneToday) {
 					playUncomplete();
 					nameEl.classList.add("xl-uncrossing");
-					window.setTimeout(() => ctx.store.decrementHabit(habit.id, ctx.habitToday), 260);
+					counter.classList.remove("is-done");
+					setSlices(counter, habit.goal, habit.goal);
+					pourSlices(counter, habit.goal, 0, habit.goal, 300);
+					window.setTimeout(() => ctx.store.clearHabit(habit.id, ctx.habitDay), 320);
 					return;
 				}
 				playComplete();
 				// the tick that completes it crosses the name out (normal check animation)
-				if (v.countToday + 1 >= habit.goal) nameEl.classList.add("xl-crossing");
-				animateSliceFill(counter, v.countToday, inc);
+				if (v.countToday + 1 >= habit.goal) {
+					nameEl.classList.add("xl-crossing");
+					celebrate(counter, row);
+					// the last slice shoots in, then the box is one
+					pourSlices(counter, v.countToday, habit.goal, habit.goal, 110);
+					window.setTimeout(() => {
+						counter.classList.replace("xl-count-slice", "is-done");
+						counter.textContent = "✓";
+					}, 110);
+					window.setTimeout(inc, TICK_MS + 60);
+					return;
+				}
+				tickSlice(counter, v.countToday, habit.goal);
+				window.setTimeout(inc, TICK_MS);
 				return;
 			}
 			// free count (unlimited): every click is just +1 (the − button removes one)
 			playComplete();
-			window.setTimeout(inc, 180);
+			nudge(counter);
+			sparks(counter, [270]);
+			counter.textContent = String(v.countToday + 1);
+			window.setTimeout(inc, TICK_MS);
 		};
 		row.appendChild(counter);
-		if (v.countToday > 0) {
+		// a goal starts over from its own box: only a free count needs a way down
+		if (!sliced && v.countToday > 0) {
 			const minus = el("button", { cls: "xl-count-minus", text: "−" });
 			minus.onclick = (e) => {
 				e.stopPropagation();
-				ctx.store.decrementHabit(habit.id, ctx.habitToday);
+				playUncomplete();
+				ctx.store.decrementHabit(habit.id, ctx.habitDay);
 			};
 			row.appendChild(minus);
 		}
@@ -524,14 +590,15 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 		const check = el("button", { cls: `xl-check ${v.doneToday ? "is-done" : ""}`, text: v.doneToday ? "✓" : "" });
 		check.onclick = (e) => {
 			e.stopPropagation();
-			const run = () => ctx.store.toggleHabit(habit.id, ctx.habitToday);
+			const run = () => ctx.store.toggleHabit(habit.id, ctx.habitDay);
 			if (!v.doneToday) {
-				// mirror the task: fill the box + cross the name out left→right, no enlarge
+				// mirror the task: the box snaps shut + the name is crossed out left→right
 				playComplete();
 				check.textContent = "✓";
 				check.classList.add("is-done");
 				nameEl.classList.add("xl-crossing");
-				window.setTimeout(run, 280);
+				celebrate(check, row);
+				window.setTimeout(run, TICK_MS);
 			} else {
 				// un-check: falling sound + the strike retracting, then flip the state
 				playUncomplete();
@@ -548,19 +615,8 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	row.appendChild(nameEl);
 	if (v.streak > 0) row.appendChild(el("span", { cls: "xl-streak", text: `${v.streak}×` }));
 
-	const strip = el("div", { cls: "xl-strip" });
-	for (const day of v.last) {
-		strip.appendChild(
-			el("div", {
-				cls: `xl-dot ${day.done ? "is-done" : ""} ${day.today ? "is-today" : ""}`,
-				attr: { title: day.date },
-			})
-		);
-	}
-	row.appendChild(strip);
-
-	// bell: shown ONLY when a reminder is set (then always visible). No reserved hover
-	// space otherwise — the row stays clean. Everything else (delete, settings,
+	// bell, before the dots so that these stay in one column: only when a reminder is set. No
+	// room is kept for it otherwise — the row stays clean. Everything else (delete, settings,
 	// history, ±) now lives in the right-click context menu (habitMenu below). Set or
 	// clear a reminder from there → Settings.
 	if (habit.reminders.length) {
@@ -576,12 +632,21 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 		});
 		bell.onclick = (e) => {
 			e.stopPropagation();
-			ctx.expanded.add(habit.id);
-			ctx.settingsOpen.add(`s:${habit.id}`);
-			ctx.rerender();
+			editReminders(habit, ctx, bell.getBoundingClientRect());
 		};
 		row.appendChild(bell);
 	}
+
+	const strip = el("div", { cls: "xl-strip" });
+	for (const day of v.last) {
+		strip.appendChild(
+			el("div", {
+				cls: `xl-dot ${day.done ? "is-done" : ""} ${day.today ? "is-today" : day.date === ctx.habitToday ? "is-now" : ""}`,
+				attr: { title: day.date },
+			})
+		);
+	}
+	row.appendChild(strip);
 
 	row.onclick = () => {
 		if (ctx.expanded.has(habit.id)) ctx.expanded.delete(habit.id);
@@ -595,7 +660,7 @@ function habitRow(v: HabitView, ctx: RenderCtx): HTMLElement {
 	card.oncontextmenu = (e) => {
 		e.preventDefault();
 		e.stopPropagation();
-		openContextMenu(e.clientX, e.clientY, habitMenu(v, ctx));
+		openContextMenu(e.clientX, e.clientY, habitMenu(v, ctx, new DOMRect(e.clientX, e.clientY)));
 	};
 
 	if (ctx.expanded.has(habit.id)) {
@@ -632,6 +697,9 @@ function habitSettings(habit: Habit, ctx: RenderCtx): HTMLElement {
 	const panel = el("div", { cls: "xl-habit-settings" });
 	panel.onclick = (e) => e.stopPropagation();
 
+	const catRow = el("div", { cls: "xl-setting" }, [el("span", { cls: "xl-setting-label", text: ctx.lang === "it" ? "Categoria" : "Category" })]);
+	catRow.appendChild(categoryButton("xl-set-cat", habit.icon, ctx, (icon) => ctx.store.setHabitFields(habit.id, { icon })));
+	panel.appendChild(catRow);
 	panel.appendChild(
 		stepper(ui("perDay", ctx.lang), habit.goal, 1, (g) =>
 			ctx.store.setHabitFields(habit.id, { goal: g === 1 ? "" : g })
@@ -673,58 +741,60 @@ function toggleRow(label: string, on: boolean, onChange: (on: boolean) => void):
 	return row;
 }
 
+function editReminders(habit: Habit, ctx: RenderCtx, at: DOMRect): void {
+	openRemindersPopup(at, habit.name, habit.reminders, ctx.lang, (times) => ctx.store.setHabitReminders(habit.id, times));
+}
+
 function remindersRow(habit: Habit, ctx: RenderCtx): HTMLElement {
 	const row = el("div", { cls: "xl-setting xl-setting-col" });
 	row.appendChild(el("span", { cls: "xl-setting-label", text: ui("reminders", ctx.lang) }));
 	const chips = el("div", { cls: "xl-rem-chips" });
 	for (const time of habit.reminders) {
-		const x = el("span", { cls: "xl-rem-chip-x", text: "×" });
-		x.onclick = () => ctx.store.setHabitReminders(habit.id, habit.reminders.filter((r) => r !== time));
-		chips.appendChild(el("span", { cls: "xl-rem-chip", text: time }, [x]));
+		chips.appendChild(reminderChip(time, ctx.lang, () => ctx.store.setHabitReminders(habit.id, habit.reminders.filter((r) => r !== time))));
 	}
-	const input = el("input", { cls: "xl-rem-input", attr: { type: "time" } }) as HTMLInputElement;
-	const add = el("button", { cls: "xl-rem-addbtn", text: "+" });
-	add.onclick = () => {
-		const v = input.value.trim();
-		if (!/^\d{1,2}:\d{2}$/.test(v) || habit.reminders.includes(v)) return;
-		ctx.store.setHabitReminders(habit.id, [...habit.reminders, v].sort());
-	};
-	chips.appendChild(el("div", { cls: "xl-rem-add" }, [input, add]));
+	const add = el("button", { cls: "xl-rem-addbtn", text: "+", attr: { "aria-label": ctx.lang === "it" ? "Aggiungi promemoria" : "Add a reminder" } });
+	add.onclick = () => editReminders(habit, ctx, add.getBoundingClientRect());
+	chips.appendChild(add);
 	row.appendChild(chips);
 	return row;
 }
 
+/** The history: a column per week, a row per weekday with its name on the left. */
 function heatmap(counts: Map<string, number>, ctx: RenderCtx): HTMLElement {
 	const weeks = ctx.heatmapWeeks;
-	const scroller = el("div", { cls: "xl-heatmap" });
+	const scroller = el("div", { cls: "xl-heatmap-scroll" });
 	const grid = el("div", { cls: "xl-heatmap-grid" });
-	const t0 = new Date();
-	const dow = (t0.getDay() + 6) % 7;
-	const monday = addDays(ctx.habitToday, -dow);
-	const start = addDays(monday, -(weeks - 1) * 7);
+	const [y, m, day] = ctx.habitToday.split("-").map(Number);
+	const dow = (new Date(y, m - 1, day).getDay() + 6) % 7;
+	const start = addDays(ctx.habitToday, -dow - (weeks - 1) * 7);
 	let done = 0;
-	for (let w = 0; w < weeks; w++) {
-		const col = el("div", { cls: "xl-heatmap-col" });
-		for (let d = 0; d < 7; d++) {
-			const date = addDays(start, w * 7 + d);
-			const cell = el("div", { cls: "xl-cell", attr: { title: date } });
-			if (date > ctx.habitToday) cell.classList.add("is-future");
-			else if (counts.has(date)) {
-				cell.classList.add("is-done");
-				done++;
-			}
-			if (date === ctx.habitToday) cell.classList.add("is-today");
-			col.appendChild(cell);
+	for (let i = 0; i < weeks * 7; i++) {
+		const date = addDays(start, i);
+		const cell = el("div", { cls: "xl-cell", attr: { title: date } });
+		if (date > ctx.habitToday) cell.classList.add("is-future");
+		else if (counts.has(date)) {
+			cell.classList.add("is-done");
+			done++;
 		}
-		grid.appendChild(col);
+		if (date === ctx.habitDay) cell.classList.add("is-today");
+		else if (date === ctx.habitToday) cell.classList.add("is-now");
+		if (date <= ctx.habitToday) {
+			cell.onclick = (e) => {
+				e.stopPropagation();
+				showDay(ctx, date);
+			};
+		}
+		grid.appendChild(cell);
 	}
 	scroller.appendChild(grid);
 	requestAnimationFrame(() => (scroller.scrollLeft = scroller.scrollWidth));
+	const names = ctx.lang === "it" ? ["lun", "mar", "mer", "gio", "ven", "sab", "dom"] : ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+	const days = el("div", { cls: "xl-heatmap-days", attr: { "aria-hidden": "true" } }, names.map((text) => el("span", { text })));
 	const cap = ctx.lang === "it"
 		? `${done} completamenti nelle ultime ${weeks} settimane`
 		: `${done} completions in the last ${weeks} weeks`;
 	const box = el("div");
-	box.append(scroller, el("div", { cls: "xl-heatmap-caption", text: cap }));
+	box.append(el("div", { cls: "xl-heatmap" }, [days, scroller]), el("div", { cls: "xl-heatmap-caption", text: cap }));
 	return box;
 }
 
@@ -739,7 +809,7 @@ export function renderSingleHabit(host: HTMLElement, ctx: RenderCtx, habitId: st
 		return;
 	}
 	ctx.expanded.add(habit.id);
-	const v = buildHabitView(habit, ctx.data.log, ctx.habitToday);
+	const v = buildHabitView(habit, ctx.data.log, ctx.habitToday, ctx.habitDay);
 	section.appendChild(habitRow(v, ctx));
 	host.appendChild(section);
 }
@@ -756,11 +826,13 @@ export function renderTodos(host: HTMLElement, ctx: RenderCtx): void {
 	const list = el("div", { cls: "xl-todo-scroll" });
 
 	// tasks exported from a note: one section per note, above everything else
-	const sources = groupTodosBySource(ctx.data.todos);
-	const openMain = ctx.data.todos.filter((t) => !t.done && !t.source);
-	if (openMain.length === 0 && sources.length === 0) {
+	const { pinned, rest: todos } = splitPinned(ctx.data.todos);
+	const sources = groupTodosBySource(todos);
+	const openMain = todos.filter((t) => !t.done && !t.source);
+	if (openMain.length === 0 && sources.length === 0 && !pinned.length) {
 		list.appendChild(el("div", { cls: "xl-empty", text: ui("allDone", ctx.lang) + " ✨" }));
 	}
+	if (pinned.length) list.appendChild(pinnedGroup(pinned, ctx));
 	for (const g of sources) {
 		const groupEl = groupDetails(`src:${g.source}`, "xl-group xl-group-source", ctx);
 		groupEl.appendChild(
@@ -768,53 +840,40 @@ export function renderTodos(host: HTMLElement, ctx: RenderCtx): void {
 				el("span", { cls: "xl-group-name", text: g.title }),
 				el("span", { cls: "xl-group-count", text: String(g.todos.length) }),
 				noteLink(g.source, ctx),
+				chevron(),
 			])
 		);
-		for (const todo of g.todos) groupEl.appendChild(todoRow(todo, ctx));
+		groupEl.append(...todoRows(g.todos, ctx));
 		list.appendChild(groupEl);
 	}
 
-	// "Overdue on top": pull overdue tasks into a pinned block above everything
-	// else, static in every sort mode (skipped in manual-drag mode, which is a
-	// full hand-ordered override).
-	const isOverdue = (t: Todo) => !t.done && !!t.due && t.due < ctx.today;
-	const pinOverdue = ctx.overdueTop && !ctx.draggable;
-	if (pinOverdue) {
-		const od = openMain.filter(isOverdue).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? "") || a.lineNo - b.lineNo);
-		if (od.length) {
-			const groupEl = groupDetails("grp:overdue-pin", "xl-group xl-group-overdue", ctx);
-			groupEl.appendChild(
-				el("summary", { cls: "xl-group-title" }, [
-					el("span", { text: labelFor("overdue", ctx.lang) }),
-					el("span", { cls: "xl-group-count", text: String(od.length) }),
-				])
-			);
-			for (const todo of od) groupEl.appendChild(todoRow(todo, ctx));
-			list.appendChild(groupEl);
-		}
-	}
-	const restMain = pinOverdue ? openMain.filter((t) => !isOverdue(t)) : openMain;
-
+	const group = (id: TodoGroupId, todos: Todo[]) => {
+		const groupEl = groupDetails(`grp:${id}`, `xl-group ${id === "overdue" ? "xl-group-overdue" : ""}`, ctx);
+		groupEl.appendChild(
+			el("summary", { cls: "xl-group-title" }, [
+				el("span", { text: labelFor(id, ctx.lang) }),
+				el("span", { cls: "xl-group-count", text: String(todos.length) }),
+				chevron(),
+			])
+		);
+		groupEl.append(...todoRows(todos, ctx));
+		list.appendChild(groupEl);
+	};
 	if (ctx.sort === "date") {
-		// default: grouped by due date (the overdue group is skipped once pinned)
-		for (const g of groupTodos(ctx.data.todos, ctx.today)) {
-			if (pinOverdue && g.id === "overdue") continue;
-			const groupEl = groupDetails(`grp:${g.id}`, `xl-group ${g.overdue ? "xl-group-overdue" : ""}`, ctx);
-			groupEl.appendChild(
-				el("summary", { cls: "xl-group-title" }, [
-					el("span", { text: labelFor(g.id, ctx.lang) }),
-					el("span", { cls: "xl-group-count", text: String(g.todos.length) }),
-				])
-			);
-			for (const todo of g.todos) groupEl.appendChild(todoRow(todo, ctx));
-			list.appendChild(groupEl);
-		}
+		for (const g of groupTodos(todos, ctx.today, ctx.overduePlace, ctx.overdueNewest)) group(g.id, g.todos);
 	} else {
-		// flat sorted list; draggable mode follows the file order (the manual one)
-		const ordered = ctx.draggable
-			? [...restMain].sort((a, b) => a.lineNo - b.lineNo)
-			: [...restMain].sort(sortComparator(ctx.sort));
-		if (!pinOverdue || ordered.length) flatTodoList(list, ordered, ctx);
+		// the overdue ones keep their group in every order, unless they go with the others
+		const place = ctx.overduePlace;
+		const late = place === "today" ? [] : groupTodos(todos, ctx.today, place, ctx.overdueNewest).find((g) => g.overdue)?.todos ?? [];
+		if (late.length && place === "top") group("overdue", late);
+		const rest = openMain.filter((t) => !late.includes(t) && t.depth === 0).sort(sortComparator(ctx.sort));
+		// subtasks stay with their task
+		const tree = (tops: Todo[]) => tops.flatMap((t) => withSubtasks(ctx.data.todos, t));
+		// by due date, what is overdue comes right after today and the coming days: the undated go below it
+		const undated = late.length && place === "last" && ctx.sort.startsWith("due") ? rest.filter((t) => !t.due) : [];
+		list.append(...todoRows(tree(rest.filter((t) => !undated.includes(t))), ctx));
+		if (late.length && place === "last") group("overdue", late);
+		if (undated.length) group("nodate", tree(undated));
 	}
 
 	const done = doneTodos(ctx.data.todos);
@@ -822,12 +881,35 @@ export function renderTodos(host: HTMLElement, ctx: RenderCtx): void {
 		// groupDetails (not a bare <details>) so the open/closed state survives a
 		// re-render — otherwise un-checking a completed task collapses this section.
 		const details = groupDetails("grp:completed", "xl-done-group", ctx);
-		details.appendChild(el("summary", { text: `${ui("completed", ctx.lang)} (${done.length})` }));
-		for (const todo of done) details.appendChild(todoRow(todo, ctx));
+		details.appendChild(el("summary", {}, [el("span", { text: `${ui("completed", ctx.lang)} (${done.length})` }), chevron()]));
+		details.append(...todoRows(done, ctx));
 		list.appendChild(details);
 	}
 	section.appendChild(list);
 	host.appendChild(section);
+}
+
+/** What was pinned: on top of every other group, in any order, and the one that stands out.
+    Held and dragged, its tasks go in the order one likes. */
+function pinnedGroup(todos: Todo[], ctx: RenderCtx): HTMLElement {
+	const groupEl = groupDetails("grp:pinned", "xl-group xl-group-pinned", ctx);
+	groupEl.appendChild(
+		el("summary", { cls: "xl-group-title" }, [
+			el("span", { cls: "xl-group-pin", text: NF.pin, attr: { "aria-hidden": "true" } }),
+			el("span", { text: ctx.lang === "it" ? "Fissate" : "Pinned" }),
+			el("span", { cls: "xl-group-count", text: String(todos.length) }),
+			chevron(),
+		])
+	);
+	const tops = todos.filter((t) => t.depth === 0);
+	const blocks = tops.map((t) => el("div", { cls: "xl-pin-block" }, todoRows(withSubtasks(ctx.data.todos, t), ctx)));
+	if (blocks.length > 1) {
+		const title = ctx.lang === "it" ? "Trascina per riordinare" : "Drag to reorder";
+		for (const b of blocks) b.querySelector(".xl-todo-main")?.append(el("span", { cls: "xl-pin-grip", text: "⠿", attr: { "data-grip": "", "aria-hidden": "true", title } }));
+	}
+	groupEl.append(...blocks);
+	dragToOrder(blocks, (order) => ctx.store.orderPins(order.map((i) => tops[i].raw)));
+	return groupEl;
 }
 
 function labelFor(id: TodoGroupId, lang: Lang): string {
@@ -839,13 +921,16 @@ function groupDetails(key: string, cls: string, ctx: RenderCtx): HTMLDetailsElem
 	const open = !ctx.collapsedGroups.has(key);
 	const d = el("details", { cls, attr: open ? { open: "" } : {} }) as HTMLDetailsElement;
 	d.addEventListener("toggle", () => {
-		if (d.open) ctx.collapsedGroups.delete(key);
-		else ctx.collapsedGroups.add(key);
+		if (d.open === !ctx.collapsedGroups.has(key)) return;
+		ctx.setCollapsed(key, !d.open);
 	});
 	return d;
 }
 
-/** The sort button + menu (sort modes and the Draggable toggle). */
+/** What tells a heading opens and closes; it turns with its group (styles.css). */
+const chevron = (): HTMLElement => el("span", { cls: "xl-chevron", attr: { "aria-hidden": "true" } });
+
+/** The sort button + menu. */
 function sortControl(ctx: RenderCtx): HTMLElement {
 	const it = ctx.lang === "it";
 	const btn = el("button", { cls: "xl-sort-btn", attr: { type: "button", title: it ? "Ordina" : "Sort" } });
@@ -853,85 +938,18 @@ function sortControl(ctx: RenderCtx): HTMLElement {
 	btn.style.fontFamily = "var(--xl-nerd)";
 	btn.onclick = () => {
 		const r = btn.getBoundingClientRect();
-		const cur = ctx.sort;
-		const tick = (on: boolean) => (on ? "✓ " : "    ");
-		const items: MenuEntry[] = [
-			{ label: tick(cur === "date") + (it ? "Per data" : "By date"), onClick: () => ctx.setTodoSort("date") },
-			{ label: tick(cur === "priority") + (it ? "Priorità" : "Priority"), onClick: () => ctx.setTodoSort("priority") },
-		];
-		// "Added" and "Due" are single entries whose two directions are interchangeable:
-		// a ⇅ hint + the active direction; clicking the active one flips it.
-		const addedActive = cur === "added-desc" || cur === "added-asc";
-		const addedDir = cur === "added-asc" ? (it ? "vecchie" : "oldest") : it ? "recenti" : "newest";
-		items.push({
-			label: tick(addedActive) + (it ? "Aggiunta" : "Added") + ` · ${addedDir} ⇅`,
-			onClick: () => ctx.setTodoSort(cur === "added-desc" ? "added-asc" : cur === "added-asc" ? "added-desc" : "added-desc"),
+		openContextMenu(Math.max(6, r.right - 270), r.bottom + 4, () => {
+			const now = ctx.order();
+			return [
+				...TODO_SORTS.map((s) => ({ checked: now.sort === s, label: sortLabel(s, ctx.lang), onClick: () => ctx.setTodoSort(s) })),
+				null,
+				...OVERDUE_PLACES.map((p) => ({ checked: now.overduePlace === p, label: overdueLabel(p, ctx.lang), onClick: () => ctx.setOverduePlace(p) })),
+				null,
+				{ checked: now.overdueNewest, label: it ? "Tra quelle in ritardo, prima le più recenti" : "Among the overdue, latest first", onClick: () => ctx.setOverdueNewest(!now.overdueNewest) },
+			];
 		});
-		const dueActive = cur === "due-asc" || cur === "due-desc";
-		const dueDir = cur === "due-desc" ? (it ? "lontana" : "furthest") : it ? "vicina" : "nearest";
-		items.push({
-			label: tick(dueActive) + (it ? "Scadenza" : "Due") + ` · ${dueDir} ⇅`,
-			onClick: () => ctx.setTodoSort(cur === "due-asc" ? "due-desc" : cur === "due-desc" ? "due-asc" : "due-asc"),
-		});
-		items.push(null);
-		items.push({
-			label: tick(ctx.overdueTop) + (it ? "In ritardo in cima" : "Overdue on top"),
-			onClick: () => ctx.setOverdueTop(!ctx.overdueTop),
-		});
-		items.push({
-			label: tick(ctx.draggable) + (it ? "Trascinabile" : "Draggable"),
-			onClick: () => ctx.setTodoDraggable(!ctx.draggable),
-		});
-		openContextMenu(Math.max(6, r.right - 200), r.bottom + 4, items);
 	};
 	return btn;
-}
-
-/** A flat task list; with drag-to-reorder when draggable is on. */
-function flatTodoList(list: HTMLElement, ordered: Todo[], ctx: RenderCtx): void {
-	if (ordered.length === 0) {
-		list.appendChild(el("div", { cls: "xl-empty", text: ui("allDone", ctx.lang) + " ✨" }));
-		return;
-	}
-	let fromLine = -1;
-	const clear = () =>
-		list.querySelectorAll(".xl-drop-before,.xl-drop-after").forEach((n) => n.classList.remove("xl-drop-before", "xl-drop-after"));
-	for (const todo of ordered) {
-		const row = todoRow(todo, ctx);
-		if (ctx.draggable) {
-			row.classList.add("xl-draggable");
-			row.setAttribute("draggable", "true");
-			row.addEventListener("dragstart", (e) => {
-				fromLine = todo.lineNo;
-				(e as DragEvent).dataTransfer!.effectAllowed = "move";
-				row.classList.add("is-dragging");
-			});
-			row.addEventListener("dragend", () => {
-				row.classList.remove("is-dragging");
-				clear();
-			});
-			row.addEventListener("dragover", (e) => {
-				e.preventDefault();
-				const rect = row.getBoundingClientRect();
-				const after = (e as DragEvent).clientY > rect.top + rect.height / 2;
-				clear();
-				row.classList.add(after ? "xl-drop-after" : "xl-drop-before");
-			});
-			row.addEventListener("drop", (e) => {
-				e.preventDefault();
-				const rect = row.getBoundingClientRect();
-				const after = (e as DragEvent).clientY > rect.top + rect.height / 2;
-				if (fromLine < 0 || fromLine === todo.lineNo) return;
-				const order = ordered.map((t) => t.lineNo).filter((n) => n !== fromLine);
-				let idx = order.indexOf(todo.lineNo);
-				if (idx < 0) idx = order.length;
-				if (after) idx++;
-				order.splice(idx, 0, fromLine);
-				ctx.store.reorderTodos(order);
-			});
-		}
-		list.appendChild(row);
-	}
 }
 
 /* ---------------- Todos (folders) ---------------- */
@@ -941,8 +959,10 @@ export function renderFolders(host: HTMLElement, ctx: RenderCtx): void {
 	section.appendChild(sectionTitle(ui("tasks", ctx.lang)));
 	section.appendChild(todoAddForm(ctx));
 	const scroll = el("div", { cls: "xl-todo-scroll" });
-	const folders = groupTodosByFolder(ctx.data.todos, ui("inbox", ctx.lang));
-	if (folders.length === 0) {
+	const { pinned, rest } = splitPinned(ctx.data.todos);
+	const folders = groupTodosByFolder(rest, ui("inbox", ctx.lang));
+	if (pinned.length) scroll.appendChild(pinnedGroup(pinned, ctx));
+	else if (folders.length === 0) {
 		scroll.appendChild(el("div", { cls: "xl-empty", text: ui("allDone", ctx.lang) + " ✨" }));
 	}
 	for (const folder of folders) {
@@ -964,10 +984,10 @@ export function renderFolders(host: HTMLElement, ctx: RenderCtx): void {
 						el("span", { cls: "xl-group-count", text: String(sec.todos.length) }),
 					])
 				);
-				for (const todo of sec.todos) sub.appendChild(todoRow(todo, ctx));
+				sub.append(...todoRows(sec.todos, ctx));
 				det.appendChild(sub);
 			} else {
-				for (const todo of sec.todos) det.appendChild(todoRow(todo, ctx));
+				det.append(...todoRows(sec.todos, ctx));
 			}
 		}
 		scroll.appendChild(det);
@@ -1120,7 +1140,17 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 		paintClip();
 	};
 
-	const btn = el("button", { cls: "xl-add-btn", text: "+" });
+	let pinned = false;
+	const pin = el("button", { cls: "xl-pickbtn xl-add-pin", text: NF.pin, attr: { type: "button", title: ctx.lang === "it" ? "Fissa in alto" : "Pin to top" } });
+	const setPin = (on: boolean) => {
+		pinned = on;
+		pin.classList.toggle("is-set", on);
+		pin.setAttribute("aria-pressed", String(on));
+	};
+	setPin(false);
+	pin.onclick = () => setPin(!pinned);
+
+	const btn = el("button", { cls: "xl-add-btn", html: lucideSvg("plus", 20)!, attr: { title: ui("add", ctx.lang), "aria-label": ui("add", ctx.lang) } });
 	// pop the + when a task was just added (the form is rebuilt on re-render)
 	if (popAddBtn) {
 		popAddBtn = false;
@@ -1144,8 +1174,7 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 		playAdd();
 		popAddBtn = true;
 		justAdded = { text, due: due ?? null, time: t ?? null };
-		if (ctx.draggable && ctx.sort !== "date") ctx.store.addTodoSorted(text, prio, due, t, ctx.sort);
-		else ctx.store.addTodo(text, prio, due, t);
+		ctx.store.addTodo(text, prio, due, t, pinned);
 		input.value = "";
 		paintMirror();
 		date.clear();
@@ -1154,12 +1183,24 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 		paintPrio();
 		pendingMedia.length = 0;
 		paintClip();
+		setPin(false);
 	};
 	btn.onclick = submit;
 	input.onkeydown = (e) => {
 		if (e.key === "Enter") submit();
 	};
-	form.append(field, date.root, time.root, prio, clipWrap, fileInput, btn);
+	form.append(field, date.root, time.root, prio, clipWrap, pin, fileInput, btn);
+	// on the phone the keys have a row of their own, there while something is being written
+	input.addEventListener("focus", () => {
+		if (form.classList.contains("is-open")) return;
+		form.classList.add("is-open");
+		const away = (e: Event) => {
+			if (form.isConnected && ((e.target as Element).closest?.(".xl-add, .xl-ctx-overlay, .xl-pick-overlay") || input.value.trim() || pinned || pendingMedia.length || date.getIso() || time.getValue())) return;
+			form.classList.remove("is-open");
+			document.removeEventListener("pointerdown", away, true);
+		};
+		document.addEventListener("pointerdown", away, true);
+	});
 	return form;
 }
 
@@ -1167,6 +1208,17 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 function todoMenu(todo: Todo, ctx: RenderCtx): MenuEntry[] {
 	const it = ctx.lang === "it";
 	return [
+		// a subtask goes where its task goes
+		...(todo.done || todo.depth > 0
+			? []
+			: [
+					{
+						label: todo.pinned ? (it ? "Togli dalle fissate" : "Unpin") : it ? "Fissa in alto" : "Pin to top",
+						icon: NF.pin,
+						onClick: () => ctx.store.updateTodo(todo, { pinned: !todo.pinned }),
+					},
+					null,
+				]),
 		{ label: it ? "Modifica…" : "Edit…", icon: NF.edit, onClick: () => ctx.editTodo(todo) },
 		{
 			label: todo.done ? (it ? "Riapri" : "Reopen") : it ? "Completa" : "Complete",
@@ -1184,27 +1236,51 @@ function todoMenu(todo: Todo, ctx: RenderCtx): MenuEntry[] {
 			})),
 		},
 		null,
-		{ label: it ? "Elimina" : "Delete", icon: NF.trash, danger: true, onClick: () => ctx.store.deleteTodo(todo) },
+		{ label: it ? "Aggiungi subtask…" : "Add subtask…", icon: NF.plus, onClick: () => ctx.editTodo(todo, "add") },
+		{ label: it ? "Metti sotto…" : "Put under…", icon: NF.nest, onClick: () => ctx.editTodo(todo, "under") },
+		...(todo.depth > 0
+			? [{ label: it ? "Rendi attività a sé" : "Make it a task of its own", icon: NF.lift, onClick: () => ctx.store.liftTodo(todo) }]
+			: []),
+		null,
+		deleteEntry(todo, ctx),
 	];
 }
 
+/** "Delete", saying so when subtasks go with it. */
+function deleteEntry(todo: Todo, ctx: RenderCtx): MenuEntry {
+	const n = withSubtasks(ctx.data.todos, todo).length - 1;
+	const label = ctx.lang === "it" ? (n ? `Elimina con ${n} subtask` : "Elimina") : n ? `Delete with ${n} subtask${n > 1 ? "s" : ""}` : "Delete";
+	return { label, icon: NF.trash, danger: true, onClick: () => ctx.store.deleteTodo(todo) };
+}
+
 /** Context-menu entries for a habit (all its editable options). */
-function habitMenu(v: HabitView, ctx: RenderCtx): MenuEntry[] {
+function habitMenu(v: HabitView, ctx: RenderCtx, at: DOMRect): MenuEntry[] {
 	const it = ctx.lang === "it";
 	const { habit } = v;
 	const counter = habit.countable || habit.goal > 1;
 	const items: MenuEntry[] = [];
 	if (counter) {
-		items.push({ label: "+1", icon: NF.plus, onClick: () => ctx.store.incrementHabit(habit.id, ctx.habitToday) });
-		items.push({ label: "−1", icon: NF.minus, disabled: v.countToday <= 0, onClick: () => ctx.store.decrementHabit(habit.id, ctx.habitToday) });
+		items.push({ label: "+1", icon: NF.plus, onClick: () => ctx.store.incrementHabit(habit.id, ctx.habitDay) });
+		items.push({ label: "−1", icon: NF.minus, disabled: v.countToday <= 0, onClick: () => ctx.store.decrementHabit(habit.id, ctx.habitDay) });
 	} else {
 		items.push({
 			label: v.doneToday ? (it ? "Segna da fare" : "Mark not done") : it ? "Segna fatto" : "Mark done",
 			icon: v.doneToday ? NF.undo : NF.check,
-			onClick: () => ctx.store.toggleHabit(habit.id, ctx.habitToday),
+			onClick: () => ctx.store.toggleHabit(habit.id, ctx.habitDay),
 		});
 	}
 	items.push(null);
+	items.push({
+		label: habit.reminders.length ? (it ? "Promemoria…" : "Reminders…") : it ? "Aggiungi promemoria…" : "Add a reminder…",
+		icon: NF.bell,
+		hint: habit.reminders.join(", "),
+		onClick: () => editReminders(habit, ctx, at),
+	});
+	items.push({
+		label: it ? "Categoria" : "Category",
+		icon: NF.folder,
+		children: categoryChoices(habit.icon, ctx, (icon) => ctx.store.setHabitFields(habit.id, { icon })),
+	});
 	items.push({
 		label: it ? "Impostazioni…" : "Settings…",
 		icon: NF.cog,
@@ -1228,14 +1304,61 @@ function habitMenu(v: HabitView, ctx: RenderCtx): MenuEntry[] {
 	return items;
 }
 
+/** The rows of a list, subtasks joined to the box of their task by a branch (styles.css). */
+function todoRows(todos: Todo[], ctx: RenderCtx): HTMLElement[] {
+	const tree = branches(ctx.data.todos, todos);
+	return todos.map((todo, i) => {
+		const row = todoRow(todo, ctx);
+		const { level, open, parent } = tree[i];
+		if (level) row.style.setProperty("--level", String(level));
+		const line = (cls: string, at: number) => {
+			const l = el("span", { cls: `xl-branch ${cls}`, attr: { "aria-hidden": "true" } });
+			l.style.setProperty("--at", String(at));
+			row.prepend(l);
+		};
+		open.forEach((on, at) => on && line("is-through", at));
+		if (level) line("is-to", level - 1);
+		if (parent) line("is-from", level);
+		return row;
+	});
+}
+
+/** A ticked task ticks its subtasks one by one, top to bottom (`Widgets.kt` does the same):
+    the first after a moment, a long list quicker than a short one. */
+const CASCADE_FROM = 200;
+const cascadeStep = (n: number) => Math.min(130, 900 / n);
+
+/** The rows of a task's subtasks, right below its own. */
+function subtaskRows(row: HTMLElement): HTMLElement[] {
+	const level = (r: Element) => Number((r as HTMLElement).style.getPropertyValue("--level")) || 0;
+	const out: HTMLElement[] = [];
+	for (let r = row.nextElementSibling; r?.classList.contains("xl-todo") && level(r) > level(row); r = r.nextElementSibling) out.push(r as HTMLElement);
+	return out;
+}
+
+/** A subtask ticked along with its task: the same gesture, smaller. */
+function follow(row: HTMLElement, i: number): void {
+	if (!row.isConnected) return;
+	const check = row.querySelector<HTMLElement>(".xl-check")!;
+	playStep(i);
+	check.classList.add("is-done", "xl-checking");
+	check.textContent = "✓";
+	row.querySelector(".xl-todo-text")?.classList.add("xl-crossing");
+	nudge(check);
+	buzz(6);
+}
+
+/** Rows that go away as one; with subtasks it takes longer, there is more to close. */
+function leaveTogether(rows: HTMLElement[], fn: () => void): void {
+	if (rows.length === 1 || !rows[0].isConnected) return collapseThenRun(rows[0], fn);
+	const all = el("div", { cls: "xl-leaving" });
+	rows[0].before(all);
+	all.append(...rows);
+	collapseThenRun(all, fn, 460);
+}
+
 function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 	const wrap = el("div", { cls: `xl-todo ${todo.done ? "is-done" : ""}` });
-	if (todo.depth > 0) {
-		// subtasks sit indented under their parent, with a thin connector rail
-		wrap.style.marginLeft = `${Math.min(todo.depth, 6) * 14}px`;
-		wrap.style.borderLeft = "1px solid var(--xl-border, #3a3a41)";
-		wrap.style.paddingLeft = "8px";
-	}
 	// the row just added by the quick-add form grows in once (inverse of collapse)
 	if (justAdded && !todo.done && todo.text === justAdded.text && (todo.due ?? null) === justAdded.due && (todo.time ?? null) === justAdded.time) {
 		justAdded = null;
@@ -1254,7 +1377,12 @@ function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 		check.classList.add("is-done");
 		check.textContent = "✓";
 		text.classList.add("xl-crossing"); // left→right strike before the row collapses
-		collapseThenRun(wrap, () => ctx.store.toggleTodo(todo));
+		celebrate(check, row);
+		const under = subtaskRows(wrap);
+		const open = under.filter((r) => !r.classList.contains("is-done"));
+		const cascade = open.length ? CASCADE_FROM + (open.length - 1) * cascadeStep(open.length) : 0;
+		open.forEach((r, i) => window.setTimeout(() => follow(r, i), CASCADE_FROM + i * cascadeStep(open.length)));
+		window.setTimeout(() => leaveTogether([wrap, ...under], () => ctx.store.toggleTodo(todo)), cascade + TICK_MS - 60);
 	};
 	row.appendChild(check);
 
@@ -1294,7 +1422,9 @@ function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 	const del = el("button", { cls: "xl-del", text: "×" });
 	del.onclick = (e) => {
 		e.stopPropagation();
-		ctx.store.deleteTodo(todo);
+		// one click is enough for one task, not for all those under it
+		if (withSubtasks(ctx.data.todos, todo).length > 1) openContextMenu(e.clientX, e.clientY, [deleteEntry(todo, ctx)]);
+		else ctx.store.deleteTodo(todo);
 	};
 	row.appendChild(del);
 	wrap.appendChild(row);

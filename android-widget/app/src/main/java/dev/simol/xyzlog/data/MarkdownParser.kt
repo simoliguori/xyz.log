@@ -11,11 +11,15 @@ object MarkdownParser {
 
     private val TODO_LINE = Regex("""^(\s*)- \[([ xX])]\s+(.*)$""")
     // `- [x] DATE id`, with an optional ` HH:mm` after the date (bad-habit events)
-    private val LOG_LINE = Regex("""^-\s*\[[xX]]\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s+([a-z0-9-]+)\s*$""")
+    // and what another plugin adds after the id (`✅ 2026-12-25 🆔 my3iy3rx`), left alone
+    private val LOG_LINE = Regex("""^-\s*\[[xX]]\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s+([a-z0-9-]+)(?:\s+[^\sa-z0-9].*)?\s*$""")
     private val DUE = Regex("""📅\s*(\d{4}-\d{2}-\d{2})""")
     private val DONE = Regex("""✅\s*(\d{4}-\d{2}-\d{2})""")
     private val TIME = Regex("""⏰\s*(\d{1,2}:\d{2})""")
     private val PRIO_CHARS = Regex("""[🔺⏫🔼🔽⏬]""")
+    /** a pinned task, and its place among them once they were put in order (`📌2`); some
+        keyboards add a variation selector */
+    private val PIN = Regex("""\s*📌\uFE0F?(\d{1,3}(?=\s|$))?""")
     private val FRONTMATTER = Regex("""^---\r?\n([\s\S]*?)\r?\n---""")
     private val YAML_ITEM = Regex("""^\s*-\s+(\w+):\s*(.*)$""")
     private val YAML_FIELD = Regex("""^\s+(\w+):\s*(.*)$""")
@@ -210,10 +214,16 @@ object MarkdownParser {
         return content
     }
 
+    /** Is this the line of (date, habit)? Timed ones (bad habits) are not. */
+    private fun isLogOf(line: String, date: LocalDate, habitId: String): Boolean {
+        val m = LOG_LINE.find(line) ?: return false
+        return m.groupValues[1] == date.toString() && m.groupValues[2].isEmpty() && m.groupValues[3] == habitId
+    }
+
     fun toggleLog(content: String, date: LocalDate, habitId: String): String {
         val target = logLine(date, habitId)
         val lines = content.split(Regex("\r?\n")).toMutableList()
-        val idx = lines.indexOfFirst { it.trim() == target }
+        val idx = lines.indexOfFirst { isLogOf(it, date, habitId) }
         if (idx >= 0) {
             lines.removeAt(idx)
         } else {
@@ -228,16 +238,14 @@ object MarkdownParser {
 
     fun decrementLog(content: String, date: LocalDate, habitId: String): String {
         val lines = content.split(Regex("\r?\n")).toMutableList()
-        val idx = lines.indexOfFirst { it.trim() == logLine(date, habitId) }
+        val idx = lines.indexOfFirst { isLogOf(it, date, habitId) }
         if (idx >= 0) lines.removeAt(idx)
         return lines.joinToString("\n")
     }
 
     /** Removes all completions of (date, habit) for that day. */
-    fun clearLog(content: String, date: LocalDate, habitId: String): String {
-        val target = logLine(date, habitId)
-        return content.split(Regex("\r?\n")).filter { it.trim() != target }.joinToString("\n")
-    }
+    fun clearLog(content: String, date: LocalDate, habitId: String): String =
+        content.split(Regex("\r?\n")).filterNot { isLogOf(it, date, habitId) }.joinToString("\n")
 
     /** Nesting depth of a task line from its leading whitespace: a tab = one level,
         otherwise every 2 spaces = one level. */
@@ -264,10 +272,11 @@ object MarkdownParser {
             .firstOrNull { it.emoji.isNotEmpty() && rest.contains(it.emoji) }
             ?: TaskPriority.NONE
 
-        var text = rest.replace(DUE, "").replace(DONE, "").replace(TIME, "")
+        var text = rest.replace(DUE, "").replace(DONE, "").replace(TIME, "").replace(PIN, "")
         text = text.replace(PRIO_CHARS, "").replace(Regex("""\s{2,}"""), " ").trim()
 
-        return Todo(line, done, text, due, time, doneDate, priority, depth = indentDepth(m.groupValues[1]))
+        return Todo(line, done, text, due, time, doneDate, priority, depth = indentDepth(m.groupValues[1]), pinned = "📌" in rest,
+            pinOrder = PIN.find(rest)?.groupValues?.get(1)?.toIntOrNull() ?: 0)
     }
 
     fun parseTodos(content: String): List<Todo> {
@@ -326,13 +335,54 @@ object MarkdownParser {
     fun obsidianOpenUrl(source: String): String =
         "obsidian://open?file=" + java.net.URLEncoder.encode(source, "UTF-8").replace("+", "%20")
 
-    fun serializeTodo(text: String, priority: TaskPriority, due: LocalDate?, time: String? = null): String {
+    fun serializeTodo(text: String, priority: TaskPriority, due: LocalDate?, time: String? = null, pinned: Boolean = false, pinOrder: Int = 0): String {
         var line = "- [ ] ${text.trim()}"
+        if (pinned) line += " 📌" + if (pinOrder > 0) "$pinOrder" else ""
         if (priority != TaskPriority.NONE) line += " ${priority.emoji}"
         if (due != null) line += " 📅 $due"
         if (time != null) line += " ⏰ $time"
         return line
     }
+
+    /** Tokens other plugins hang on a line ("🆔 abc", "⛔ abc", "➕ date"…): kept, not shown. */
+    private val FOREIGN = Regex("""\s*(?:🆔|⛔)\s*[\w,-]+|\s*(?:➕|⏳|🛫)\s*\d{4}-\d{2}-\d{2}""")
+    private val EMBED = Regex("""!\[\[[^\]]*]]|!\[[^\]]*]\([^)]*\)""")
+    private val MEDIA = Regex("""!\[\[([^]|]+)(?:\|[^]]*)?]]|!\[[^]]*]\(([^)]+)\)""")
+
+    /** What is attached to a task: the paths of its `![[...]]` and `![](...)`, as in the app. */
+    fun media(text: String): List<String> =
+        MEDIA.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] }.trim() }.toList()
+
+    fun withoutMedia(text: String): String = text.replace(MEDIA, "").replace(Regex("""\s{2,}"""), " ").trim()
+
+    private val MD_LINK = Regex("""\[((?:[^\[\]]|\[[^\]]*])+)]\((https?://[^)\s]+)\)""")
+    private val WIKI_LINK = Regex("""\[\[([^\]|]+?)(?:\|([^\]]+))?]]""")
+    private val URL = Regex("""https?://(?:www\.)?([^\s/?#]+)([^\s?#]*)\S*""")
+
+    /** A task's text on one plain line: link titles instead of links, no markup. */
+    fun displayText(text: String): String {
+        val s = text.replace(FOREIGN, "").replace(EMBED, "")
+            .replace(MD_LINK) { it.groupValues[1].trim() }
+            .replace(WIKI_LINK) { m -> m.groupValues[2].ifEmpty { m.groupValues[1].substringAfterLast('/') } }
+            .replace(URL) { it.groupValues[1] + it.groupValues[2].trimEnd('/').let { p -> if (p.length > 24) p.take(23) + "…" else p } }
+            .replace(Regex("""\*\*|__|`|~~"""), "").replace(Regex("""\s{2,}"""), " ").trim()
+        return s.ifEmpty { if (EMBED.containsMatchIn(text)) "" else "…" }
+    }
+
+    /** The first web address in a task, if any. */
+    fun firstUrl(text: String): String? = Regex("""https?://[^\s)]+""").find(text)?.value
+
+    /** Rewrite a task's fields on its line, keeping indentation, state and foreign tokens. */
+    fun updateTodoLine(t: Todo, text: String, priority: TaskPriority, due: LocalDate?, time: String?, pinned: Boolean = t.pinned): String {
+        val m = TODO_LINE.find(t.raw) ?: return t.raw
+        val ids = FOREIGN.findAll(t.text).joinToString("") { " " + it.value.trim() }
+        val body = serializeTodo(text.replace(Regex("""\s*\n\s*"""), " "), priority, due, time, pinned, t.pinOrder).removePrefix("- [ ] ")
+        val done = t.doneDate?.let { " ✅ $it" } ?: ""
+        return "${m.groupValues[1]}- [${m.groupValues[2]}] $body$ids$done"
+    }
+
+    /** A task's text without the foreign tokens, for editing. */
+    fun editableText(t: Todo): String = t.text.replace(FOREIGN, "").trim()
 
     fun toggleTodoLine(line: String, today: LocalDate): String {
         val m = TODO_LINE.find(line) ?: return line
@@ -353,6 +403,95 @@ object MarkdownParser {
         val replaced = fn(lines[idx])
         if (replaced == null) lines.removeAt(idx) else lines[idx] = replaced
         return lines.joinToString("\n")
+    }
+
+    /** Where the block of the task at [start] ends: its description and its subtasks are
+        written deeper right below it (core `outline.ts`). */
+    private fun blockEnd(lines: List<String>, start: Int): Int {
+        fun indent(l: String) = l.takeWhile { it.isWhitespace() }
+        val own = indent(lines[start])
+        var i = start + 1
+        while (i < lines.size && lines[i].isNotBlank()) {
+            val ws = indent(lines[i])
+            if (indentDepth(ws) <= indentDepth(own) && !(ws.length > own.length && !TODO_LINE.containsMatchIn(lines[i]))) break
+            i++
+        }
+        return i
+    }
+
+    /** Tick a task, and with it the subtasks still open; reopening it brings back those of that day. */
+    fun toggleTodoBlock(content: String, raw: String, today: LocalDate): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        val start = lines.indexOf(raw)
+        val was = parseTodoLine(raw)
+        if (start < 0 || was == null) return content
+        val end = blockEnd(lines, start)
+        lines[start] = toggleTodoLine(raw, today)
+        for (i in start + 1 until end) {
+            val t = parseTodoLine(lines[i]) ?: continue
+            if (t.done == was.done && (!was.done || t.doneDate == was.doneDate)) lines[i] = toggleTodoLine(lines[i], today)
+        }
+        return lines.joinToString("\n")
+    }
+
+    /** Delete a task with its description and its subtasks. */
+    fun removeTodoBlock(content: String, raw: String): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        val start = lines.indexOf(raw)
+        if (start < 0) return content
+        lines.subList(start, blockEnd(lines, start)).clear()
+        return lines.joinToString("\n")
+    }
+
+    /** Where a line is indented to, as written. */
+    private fun indentOf(line: String) = line.takeWhile { it.isWhitespace() }
+
+    /** Write a task's description, the indented lines right below it; empty takes it away. */
+    fun setDescription(content: String, raw: String, text: String): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        val start = lines.indexOf(raw)
+        if (start < 0) return content
+        val end = blockEnd(lines, start)
+        val stop = (start + 1 until end).firstOrNull { TODO_LINE.containsMatchIn(lines[it]) } ?: end
+        val pad = if (stop > start + 1) indentOf(lines[start + 1]) else indentOf(raw) + "\t"
+        // a blank line would end the description
+        val next = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { pad + it }
+        lines.subList(start + 1, stop).clear()
+        lines.addAll(start + 1, next)
+        return lines.joinToString("\n")
+    }
+
+    /** Write new tasks (`- [ ] …` lines) as the last subtasks of [parent]. */
+    fun addSubtasks(content: String, parent: String, tasks: List<String>): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        val start = lines.indexOf(parent)
+        if (start < 0) return content
+        lines.addAll(blockEnd(lines, start), tasks.map { indentOf(parent) + "\t" + it })
+        return lines.joinToString("\n")
+    }
+
+    /** Move a task with all its block inside [target], as its last subtask, or right [after] it. */
+    fun moveTodoBlock(content: String, raw: String, target: String, after: Boolean = false): String {
+        val lines = content.split(Regex("\r?\n")).toMutableList()
+        val start = lines.indexOf(raw)
+        val to = lines.indexOf(target)
+        if (start < 0 || to < 0) return content
+        val end = blockEnd(lines, start)
+        if (to in start until end) return content // not inside its own subtasks
+        val own = indentOf(raw).length
+        val pad = indentOf(target) + if (after) "" else "\t"
+        val block = lines.subList(start, end).map { pad + it.drop(own) }
+        lines.subList(start, end).clear()
+        lines.addAll(blockEnd(lines, if (to > start) to - block.size else to), block)
+        return lines.joinToString("\n")
+    }
+
+    /** Make a subtask a task of its own, right below the one it was under. */
+    fun liftTodoBlock(content: String, raw: String): String {
+        val lines = content.split(Regex("\r?\n"))
+        var top = lines.indexOf(raw)
+        while (top > 0 && indentOf(lines[top]).isNotEmpty()) top--
+        return if (top < 0 || lines[top] == raw) content else moveTodoBlock(content, raw, lines[top], after = true)
     }
 
     fun appendLine(content: String, line: String): String {
@@ -382,40 +521,98 @@ object MarkdownParser {
     }
 
     fun doneToday(habit: Habit, counts: Map<LocalDate, Int>, today: LocalDate): Boolean =
-        !habit.countable && countOn(counts, today) >= habit.goal
+        // a daily goal can be reached even by a countable habit; a free count can't
+        (!habit.countable || habit.goal > 1) && countOn(counts, today) >= habit.goal
+
+    /** The pinned tasks with their subtasks, in the order given by hand or by date, and the ones
+        left for the other groups (core `splitPinned`). */
+    fun splitPinned(todos: List<Todo>): Pair<List<Todo>, List<Todo>> {
+        val tops = todos.filter { it.pinned && it.depth == 0 && !it.done }
+        if (tops.isEmpty()) return emptyList<Todo>() to todos
+        val pinned = tops.reversed().sortedBy { "%03d".format(it.pinOrder) + (it.due?.toString() ?: "9999") + (it.time ?: "99:99") + it.priority.ordinal }.flatMap { withSubtasks(todos, it) }
+        val taken = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Todo, Boolean>()).apply { addAll(pinned) }
+        return pinned to todos.filter { it !in taken }
+    }
+
+    /** The categories there are: the ones with a name, even with no habit yet, and the icons shared by
+        two habits or more, called like the icon (core `habitCategories`). */
+    fun habitCategories(data: TrackerData): List<Category> {
+        val count = data.habits.filter { it.icon.isNotEmpty() }.groupingBy { it.icon }.eachCount()
+        val named = data.categories.filter { it.name.isNotBlank() }.associate { it.icon to it.name }
+        return (count.keys + named.keys).filter { it in named || count.getValue(it) >= 2 }
+            .map { Category(it, named[it] ?: it.replace(Regex("^(lucide|nf)-"), "")) }
+    }
 
     enum class TodoGroup { TODAY, NEXT7, LATER, OVERDUE, NODATE }
 
+    /** Where the missed tasks are: a group above the others, under today's own, or a group after all that is to come. */
+    enum class Overdue { TOP, TODAY, LAST }
+
     /**
-     * Open tasks grouped by due date. Events with a **future** date (and today's)
-     * sit **above** the **missed/overdue** ones; undated last.
+     * Open tasks grouped by due date, undated last. The missed ones go to their [place];
+     * [overdueNewest]: the ones missed last come first there (core `groupTodos`).
      */
-    fun groupTodos(todos: List<Todo>, today: LocalDate): List<Pair<TodoGroup, List<Todo>>> {
+    fun groupTodos(todos: List<Todo>, today: LocalDate, place: Overdue, overdueNewest: Boolean = false): List<Pair<TodoGroup, List<Todo>>> {
         val week = today.plusDays(7)
         // tasks exported from a note have their own section (groupBySource); only
         // top-level tasks are bucketed — subtasks ride under their parent (indented)
         val open = todos.filter { it.depth == 0 && !it.done && it.source == null }
         fun datedSort(t: Todo) = (t.due?.toString() ?: "9999") + (t.time ?: "99:99") + t.priority.ordinal
+        val late = open.filter { it.due != null && it.due.isBefore(today) }.let { late ->
+            if (overdueNewest) late.reversed().sortedByDescending { it.due } else late.sortedBy { datedSort(it) }
+        }
         val buckets = linkedMapOf(
-            TodoGroup.TODAY to open.filter { it.due == today },
+            TodoGroup.OVERDUE to if (place == Overdue.TODAY) emptyList() else late,
+            TodoGroup.TODAY to open.filter { it.due == today }.sortedBy { datedSort(it) } + if (place == Overdue.TODAY) late else emptyList(),
             TodoGroup.NEXT7 to open.filter { it.due != null && it.due.isAfter(today) && !it.due.isAfter(week) },
             TodoGroup.LATER to open.filter { it.due != null && it.due.isAfter(week) },
-            TodoGroup.OVERDUE to open.filter { it.due != null && it.due.isBefore(today) },
             TodoGroup.NODATE to open.filter { it.due == null },
         )
-        return buckets.entries
-            .filter { it.value.isNotEmpty() }
+        val order = TodoGroup.entries.filter { it != TodoGroup.OVERDUE }.toMutableList()
+        order.add(if (place == Overdue.LAST) order.indexOf(TodoGroup.NODATE) else 0, TodoGroup.OVERDUE)
+        return order.map { it to buckets.getValue(it) }
+            .filter { it.second.isNotEmpty() }
             .map { (g, list) ->
                 // no date: newest on top (new tasks are appended at the end of the file)
-                val sorted = if (g == TodoGroup.NODATE) list.reversed()
-                else list.sortedBy { datedSort(it) }
+                val sorted = when (g) {
+                    TodoGroup.NODATE -> list.reversed()
+                    TodoGroup.TODAY, TodoGroup.OVERDUE -> list
+                    else -> list.sortedBy { datedSort(it) }
+                }
                 g to sorted.flatMap { withSubtasks(todos, it) }
             }
     }
 
+    /** How a task hangs in a list: how deep, whether the line at each level above goes on below
+        it, and whether a subtask of its own follows. */
+    data class Branch(val level: Int, val open: List<Boolean>, val parent: Boolean)
+
+    /** The branches that join subtasks to their tasks in [shown], a part of [all] in any order:
+        a subtask whose task isn't right above it stands on its own (core `branches`). */
+    fun branches(all: List<Todo>, shown: List<Todo>): List<Branch> {
+        val above = java.util.IdentityHashMap<Todo, Todo?>()
+        val path = ArrayDeque<Todo>()
+        for (t in all) {
+            while (path.isNotEmpty() && path.last().depth >= t.depth) path.removeLast()
+            above[t] = path.lastOrNull()
+            path.addLast(t)
+        }
+        val stack = ArrayDeque<Todo>()
+        val levels = shown.map { t ->
+            val parents = generateSequence(above[t]) { above[it] }.toList()
+            while (stack.isNotEmpty() && parents.none { it === stack.last() }) stack.removeLast()
+            stack.addLast(t)
+            stack.size - 1
+        }
+        return levels.mapIndexed { i, level ->
+            val open = List(level) { at -> levels.drop(i + 1).firstOrNull { it <= at + 1 } == at + 1 }
+            Branch(level, open, levels.getOrNull(i + 1) == level + 1)
+        }
+    }
+
     /** A top-level task followed by its open descendants (document order), indented. */
-    private fun withSubtasks(todos: List<Todo>, top: Todo): List<Todo> {
-        val i = todos.indexOf(top)
+    fun withSubtasks(todos: List<Todo>, top: Todo): List<Todo> {
+        val i = todos.indexOfFirst { it === top } // two tasks may read the same
         if (i < 0) return listOf(top)
         val out = mutableListOf(top)
         var j = i + 1

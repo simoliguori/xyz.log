@@ -22,8 +22,12 @@ export function clear(node: HTMLElement): void {
 	while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+/** Ids and dates other plugins hang on a task line: they stay in the file, not on screen. */
+const FOREIGN_RE = /\s*(?:🆔|⛔)\s*[\w,-]+|\s*(?:➕|⏳|🛫)\s*\d{4}-\d{2}-\d{2}/gu;
+
 /** Testo con link markdown [t](url), URL nudi e #tag resi cliccabili. */
-export function renderRich(host: HTMLElement, text: string): void {
+export function renderRich(host: HTMLElement, raw: string): void {
+	const text = raw.replace(FOREIGN_RE, "");
 	const re = /\[([^\]]+)\]\(([^)]+)\)|(https?:\/\/[^\s)]+)|(#[\w/-]+)/g;
 	let last = 0;
 	let m: RegExpExecArray | null;

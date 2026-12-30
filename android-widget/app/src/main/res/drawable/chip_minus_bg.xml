@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Subtle rounded button for the micro-chip's "-1 / undo" control: a soft surface
-     disc-like square, quieter than the count, mirroring the desktop strip's - button. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/th_surface" />
-    <corners android:radius="9dp" />
-</shape>

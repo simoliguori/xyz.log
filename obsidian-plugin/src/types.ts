@@ -31,7 +31,6 @@ export type HabitLog = Map<string, Map<string, number>>;
 export enum Priority {
 	Highest = 0,
 	High = 1,
-	Medium = 2,
 	None = 3,
 	Low = 4,
 	Lowest = 5,
@@ -52,6 +51,10 @@ export interface Todo {
 	doneDate: string | null;
 	priority: Priority;
 	tags: string[];
+	/** kept above every other task (📌) */
+	pinned: boolean;
+	/** its place among the pinned ones, from 1; 0: not put in order by hand yet */
+	pinOrder: number;
 	/** first-level sub-folder (heading `## List`), e.g. "Inbox", "ideas" */
 	list?: string;
 	/** second-level sub-folder (heading `### Section`) inside the list */

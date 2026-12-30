@@ -20,7 +20,7 @@
 	--xl-border: #333338;
 	--xl-text: #e3e3e5;
 	--xl-muted: #8b8b91;
-	--xl-accent: #44437a;
+	--xl-accent: #5c5c62; /* neutral, see layout.ts */
 	--xl-accent-bright: color-mix(in srgb, var(--xl-accent) 50%, #ffffff);
 	--xl-accent-soft: color-mix(in srgb, var(--xl-accent) 40%, var(--xl-bg));
 	/* system-bar safe areas. 0 everywhere except on Android, where the native host
@@ -32,7 +32,6 @@
 	--xl-overdue: #c76a6a;
 	--xl-prio-highest: #c76a6a;
 	--xl-prio-high: #c98f5f;
-	--xl-prio-medium: var(--xl-accent-bright);
 	--xl-prio-low: #6f8f7a;
 	--xl-prio-lowest: #5d7264;
 	--xl-opacity: 0.9;
@@ -45,6 +44,7 @@
 	--xl-mono: var(--xl-sans);
 	/* icon-only font for UI glyphs */
 	--xl-nerd: "Symbols Nerd Font Mono", monospace;
+	--xl-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 15' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.9 8l2.5 2.5L11.2 5'/%3E%3C/svg%3E");
 	--xl-serif: var(--xl-head);
 	--xl-gap: 10px;
 	--xl-row: 92px;
@@ -55,6 +55,8 @@
 
 * {
 	box-sizing: border-box;
+	/* keys answer in their own way (press.ts), not with the system's blue flash */
+	-webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -91,10 +93,9 @@ body {
 	overflow: hidden;
 }
 body.xl-chrome:not(.xl-android) .xl-app {
-	/* the unifying glass that fills behind the cards on top-bar hover: deliberately much
-	   more see-through than the cards themselves (half their alpha), so the desktop reads
-	   clearly through the gaps while the cards stay legible. */
-	background: rgba(21, 21, 23, calc(var(--xl-opacity) * 0.5));
+	/* the unifying glass that fills behind the cards on top-bar hover: only just more
+	   see-through than the cards, so what is behind never competes with them. */
+	background: rgba(21, 21, 23, calc(var(--xl-opacity) * 0.92));
 }
 /* on a phone there is no desktop behind the app: keep the surface always filled */
 body.xl-android .xl-app {
@@ -127,12 +128,6 @@ body.xl-android .xl-ov-pane {
 	gap: 10px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--xl-border);
-	-webkit-app-region: drag; /* drag the native window from the bar */
-}
-
-.xl-topbar button,
-.xl-topbar .xl-tab {
-	-webkit-app-region: no-drag;
 }
 
 /* The top bar is position:absolute and .xl-app is position:static, so .xl-app's
@@ -148,7 +143,8 @@ body:not(.xl-android) .xl-topbar {
 .xl-logo {
 	font-family: var(--xl-serif);
 	font-size: 15px;
-	color: var(--xl-accent-bright);
+	/* part of the logo: never the accent, like the mark next to it (its colours are fixed) */
+	color: var(--xl-text);
 	letter-spacing: 0.02em;
 	/* match the docked 24px logo's line-box so the wordmark centres on it */
 	display: inline-flex;
@@ -247,12 +243,27 @@ body:not(.xl-android) .xl-topbar {
 	background: var(--xl-bg2);
 }
 
+.xl-addtile-hint {
+	flex-basis: 100%;
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--xl-muted);
+}
+
+/* while a view is being arranged the bar stays, and what is under it moves down */
+body.xl-arranging:not(.xl-android) .xl-topbar { transform: none; opacity: 1; }
+body.xl-arranging:not(.xl-android) .xl-brand { opacity: 1; }
+body.xl-arranging:not(.xl-android) .xl-app { padding-top: 46px; background: var(--xl-bg); }
+
 .xl-addtile-label {
 	font-size: 11px;
 	color: var(--xl-muted);
 }
 
 .xl-addtile-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	background: var(--xl-surface);
 	border: 1px solid var(--xl-border);
 	border-radius: 7px;
@@ -353,8 +364,8 @@ body:not(.xl-android) .xl-topbar {
 	display: flex;
 	align-items: stretch;
 }
-.xl-ov-dock-spacer { min-width: 0; }
 .xl-ov-dock-panel {
+	flex: 1;
 	min-width: 0;
 	display: flex;
 	/* visible so each floating chip's shadow isn't clipped at the panel edge */
@@ -394,19 +405,7 @@ body:not(.xl-android) .xl-topbar {
 	flex-direction: column;
 	overflow: hidden;
 }
-.xl-badpanel-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 4px; }
-.xl-badpanel-title { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--xl-muted); }
-.xl-badpanel-gear {
-	margin-left: auto;
-	width: 28px; height: 28px;
-	border-radius: 8px;
-	border: 1px solid transparent;
-	background: transparent;
-	color: var(--xl-muted);
-	cursor: pointer;
-}
-.xl-badpanel-gear:hover { border-color: var(--xl-border); color: var(--xl-text); }
-.xl-badpanel-empty { padding: 16px; color: var(--xl-muted); font-size: 13px; }
+.xl-badpanel-empty { padding: 16px; color: var(--xl-muted); font-size: 13px; display: flex; flex-direction: column; gap: 12px; }
 .xl-badpanel-grid {
 	flex: 1;
 	min-height: 0;
@@ -434,6 +433,26 @@ body:not(.xl-android) .xl-topbar {
 	transition: border-color .15s, background .15s;
 }
 .xl-bad-cell:hover { border-color: var(--xl-accent); }
+/* touch: swipe a row to the left to take one back */
+body.xl-android .xl-bad-cell {
+	position: relative;
+	touch-action: pan-y;
+	transition: border-color .15s, background .15s, transform .14s var(--xl-ease);
+}
+body.xl-android .xl-bad-cell.is-swiping { transition: border-color .15s, background .15s; }
+body.xl-android .xl-bad-cell::after {
+	content: "\2212 1";
+	position: absolute;
+	left: 100%;
+	margin-left: 16px;
+	font-size: 18px;
+	font-weight: 700;
+	color: var(--xl-muted);
+	opacity: 0;
+	transition: opacity .12s, color .12s;
+}
+body.xl-android .xl-bad-cell.is-swiping::after { opacity: 1; }
+body.xl-android .xl-bad-cell.is-undo::after { color: var(--xl-text); }
 .xl-bad-cell.is-over { border-color: #d6504a; background: color-mix(in srgb, #d6504a 14%, var(--xl-bg2)); }
 .xl-bad-ico {
 	flex: none;
@@ -447,49 +466,49 @@ body:not(.xl-android) .xl-topbar {
 }
 .xl-bad-ico.is-over { color: #ff6b63; }
 .xl-bad-ico svg { width: 20px; height: 20px; }
+.xl-motion { display: block; overflow: visible; }
+.xl-bad-ico .xl-motion { width: 26px; height: 26px; }
 .xl-bad-meta { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.18; }
 .xl-bad-name { font-size: 13px; color: var(--xl-text); white-space: nowrap; }
 .xl-bad-count { font-size: 15px; font-weight: 500; color: var(--xl-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .xl-bad-timer { font-size: 11px; color: var(--xl-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@keyframes xlBadFlashRed {
-	0% { box-shadow: 0 0 0 0 rgba(255,80,70,0); }
-	30% { box-shadow: 0 0 14px 3px rgba(255,80,70,.75); background: linear-gradient(135deg, #ff5a4e, #b02a24); color: #fff; }
-	100% { box-shadow: 0 0 0 0 rgba(255,80,70,0); }
+/* red for one more, green for one taken back, equally see-through (as GLOW in motion.ts) */
+@keyframes xlBadGlow {
+	12%, 45% { color: var(--glow); background: color-mix(in srgb, var(--glow) 36%, transparent); box-shadow: 0 0 14px 3px color-mix(in srgb, var(--glow) 36%, transparent); }
 }
-@keyframes xlBadFlashGreen {
-	0% { box-shadow: 0 0 0 0 rgba(60,210,120,0); }
-	30% { box-shadow: 0 0 14px 3px rgba(60,210,120,.75); background: linear-gradient(135deg, #46d27f, #1f9a56); color: #fff; }
-	100% { box-shadow: 0 0 0 0 rgba(60,210,120,0); }
+.is-flash-add { --glow: #ff5046; animation: xlBadGlow 1.2s ease-out; }
+.is-flash-remove { --glow: #3cd278; animation: xlBadGlow 1.2s ease-out; }
+/* an icon without a scene of its own is squeezed by the tap and springs back (as hop in motion.ts) */
+@keyframes xlBadHop {
+	10% { scale: 0.76; }
+	24% { scale: 1.2; }
+	38% { scale: 0.94; }
+	50%, 100% { scale: 1; }
 }
-.xl-bad-ico.is-flash-add { animation: xlBadFlashRed .55s ease-out; }
-.xl-bad-ico.is-flash-remove { animation: xlBadFlashGreen .55s ease-out; }
+@keyframes xlBadSink {
+	10% { scale: 0.84; }
+	32%, 100% { scale: 1; }
+}
+.is-flash-add > * { display: inline-block; animation: xlBadHop 1.2s ease-out; }
+.is-flash-remove > * { display: inline-block; animation: xlBadSink 1.2s ease-out; }
+/* the animated icons bring their own light */
+.xl-bad-ico.is-motion { animation: none; }
 
-/* --- Overview dock: the bad-habits chips sit in a wrapping row, pushed to the
-   anchored side so they line up with the card edge above (right when docked right,
-   left when left). The dock is content-height (main.ts sets no fixed strip), so the
-   chips sit directly under the cards with no wasted space below, and they never
-   scroll — no horizontal scrollbar on hover. --- */
+/* --- Overview dock: the bad-habits chips, in rows as wide as the cards above. They line up
+   with the anchored side (right, or left), and the ones that don't fit go on a row below. --- */
 .xl-ov-dock-panel { position: relative; }
-.xl-ov-dock-panel .xl-badpanel { overflow: visible; }
+.xl-ov-dock-panel .xl-badpanel { position: relative; overflow: visible; }
 .xl-ov-dock-panel .xl-badpanel-grid {
-	/* ONE horizontal row of floating chips, anchored to the card edge (right when the
-	   dock is docked right). nowrap keeps all chips on a single line — the user wants
-	   them aligned horizontally, not wrapped under each other. overflow:visible means a
-	   row too wide for the panel spills into the empty area beside it (clipped only at
-	   the window edge) instead of ever showing a scrollbar. */
 	overflow: visible;
-	flex-wrap: nowrap;
 	align-content: flex-start;
 	justify-content: flex-end;
-	/* gap between chips == the Tasks|Habits splitter gap (16px), and 16px of clearance
-	   above the chips so the vertical stand-off from the cards matches that same gap. */
-	gap: 16px;
-	padding: 16px 2px 4px;
+	/* the same gap as between the cards, and between them and the chips */
+	gap: 12px 16px;
+	padding: 16px 0 4px;
 }
 .xl-ov-dock-panel[data-side="left"] .xl-badpanel-grid { justify-content: flex-start; }
 .xl-ov-dock-panel .xl-bad-cell {
-	/* each chip is a floating button with its own soft shadow; flex:none so the nowrap
-	   row keeps every chip at its natural width instead of squishing them to fit. */
+	/* each chip is a floating button with its own soft shadow, never squeezed to fit */
 	flex: none;
 	box-shadow: 0 2px 5px rgba(0, 0, 0, 0.30), 0 6px 14px rgba(0, 0, 0, 0.34);
 }
@@ -498,12 +517,13 @@ body:not(.xl-android) .xl-topbar {
    midpoint to re-anchor the dock to the left or right side (main.ts attachDockDrag). */
 .xl-ov-dock-grip {
 	position: absolute;
-	top: 2px;
-	left: 50%;
+	/* over the middle of the chips (--chips-*: fitDockGround in main.ts) */
+	top: 3px;
+	left: calc(var(--chips-x, 0px) + var(--chips-w, 100%) / 2);
 	transform: translateX(-50%);
-	width: 42px;
+	width: 56px;
 	height: 14px;
-	padding: 5px 0;
+	padding: 5px 7px;
 	box-sizing: border-box;
 	cursor: grab;
 	z-index: 3;
@@ -518,13 +538,28 @@ body:not(.xl-android) .xl-topbar {
 	background: var(--xl-muted);
 }
 .xl-ov-dock-panel:hover .xl-ov-dock-grip { opacity: .4; }
-.xl-ov-dock-grip:hover { opacity: .8; }
-.xl-ov-dock-grip:active { cursor: grabbing; }
-.xl-ov-dock[data-drop="left"] .xl-ov-dock-spacer,
-.xl-ov-dock[data-drop="right"] .xl-ov-dock-spacer {
-	background: color-mix(in srgb, var(--xl-accent) 18%, transparent);
-	border-radius: 10px;
+.xl-ov-dock-grip:hover,
+.xl-ov-dock[data-drop] .xl-ov-dock-grip { opacity: .9; }
+/* the same see-through ground the top bar brings up behind the cards, here only behind the
+   chips the grip moves */
+.xl-ov-dock-ground {
+	position: absolute;
+	top: 4px;
+	bottom: -6px;
+	left: calc(var(--chips-x, 0px) - 10px);
+	width: calc(var(--chips-w, 100%) + 20px);
+	border-radius: 14px;
+	background: rgba(21, 21, 23, calc(var(--xl-opacity) * 0.92));
+	box-shadow: inset 0 0 0 1px var(--xl-border);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity .18s var(--xl-ease);
 }
+.xl-ov-dock-grip:is(:hover, :active) + .xl-ov-dock-ground,
+.xl-ov-dock[data-drop] .xl-ov-dock-ground { opacity: 1; }
+.xl-ov-dock-grip:active { cursor: grabbing; }
+.xl-ov-dock[data-drop="left"] .xl-badpanel-grid { justify-content: flex-start; }
+.xl-ov-dock[data-drop="right"] .xl-badpanel-grid { justify-content: flex-end; }
 
 /* mobile: the bad-habits tab is a full-screen panel — chips become full-width rows
    so they stay easy to tap. */
@@ -535,8 +570,13 @@ body.xl-android .xl-badpanel-full .xl-badpanel-grid {
 	overflow: auto;
 	padding-bottom: calc(12px + var(--xl-safe-bottom));
 }
-body.xl-android .xl-badpanel-full .xl-bad-cell { width: 100%; border-radius: 14px; padding: 10px 14px; }
-body.xl-android .xl-badpanel-full .xl-bad-ico { width: 40px; height: 40px; }
+body.xl-android .xl-badpanel-full .xl-bad-cell { flex: none; width: 100%; border-radius: 14px; padding: 10px 14px; }
+/* the edit sheet: date, time and priority are one row of equal keys */
+body.xl-android .xl-tm-row .xl-pickbtn { width: 46px; height: 46px; border-radius: 12px; font-size: 16px; background: var(--xl-surface); }
+body.xl-android .xl-tm-row .xl-tm-datefield .xl-df-text { width: 128px; height: 46px; box-sizing: border-box; border-radius: 12px; padding: 0 34px 0 13px; font-size: 14px; background: var(--xl-surface); }
+body.xl-android .xl-tm-row .xl-tm-prio { min-height: 46px; background: var(--xl-surface); }
+body.xl-android .xl-badpanel-full .xl-bad-ico { width: 48px; height: 48px; }
+body.xl-android .xl-badpanel-full .xl-motion { width: 36px; height: 36px; }
 body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 16px; }
 
 .xl-grid.is-edit .xl-tile {
@@ -712,13 +752,16 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 
 /* ---------- habits ---------- */
 
+/* a row like a task's: plain, lit under the mouse; on a ground of its own only while it is open */
 .xl-habit {
-	background: var(--xl-bg2);
-	border: 1px solid var(--xl-border);
-	border-radius: 7px;
-	padding: 4px 8px;
-	margin-bottom: 5px;
+	border-radius: 6px;
+	/* set by the user, as the tasks' */
+	padding: var(--habit-gap, 3px) 6px;
+	margin-bottom: 2px;
 }
+.xl-habit:hover,
+.xl-habit:has(> .xl-habit-expand) { background: var(--xl-bg2); }
+.xl-habit:has(> .xl-habit-expand) { padding-bottom: 8px; margin-bottom: 6px; border-radius: 10px; }
 
 .xl-habit-row {
 	display: flex;
@@ -745,6 +788,49 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 .xl-check.is-done {
 	background: var(--xl-accent);
 	border-color: var(--xl-accent);
+}
+
+/* the check mark: a drawing, so that ticking can draw it stroke by stroke */
+.xl-check.is-done,
+.xl-count.is-done {
+	font-size: 0;
+}
+.xl-check.is-done::after,
+.xl-count.is-done::after {
+	content: "";
+	display: block;
+	width: 100%;
+	height: 100%;
+	background: var(--xl-text);
+	-webkit-mask: var(--xl-tick) center / 13px 13px no-repeat;
+	mask: var(--xl-tick) center / 13px 13px no-repeat;
+}
+.xl-checking.is-done::after { animation: xl-tick-draw 0.24s 0.1s cubic-bezier(0.3, 0, 0.3, 1) backwards; }
+@keyframes xl-tick-draw {
+	from { clip-path: inset(0 100% 0 0); }
+	to { clip-path: inset(0 0 0 0); }
+}
+/* what flies off a box when it is ticked (press.ts) */
+.xl-burst {
+	position: fixed;
+	z-index: 70;
+	width: 60px;
+	height: 60px;
+	overflow: visible;
+	pointer-events: none;
+	fill: none;
+	stroke: var(--xl-accent-bright);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+}
+.xl-burst path { stroke-dasharray: 1; }
+.xl-sweep {
+	position: fixed;
+	z-index: 69;
+	pointer-events: none;
+	border-radius: 7px;
+	background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--xl-accent-bright) 26%, transparent) 50%, transparent 58%) no-repeat;
+	background-size: 260% 100%;
 }
 
 .xl-check-sm {
@@ -799,54 +885,26 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	color: var(--xl-text);
 }
 
-/* diagonal-slice counter: the BOX ITSELF is split into `goal` oblique bands by faint
-   grey dividers (always visible), and fills diagonally from the lower-left as the
-   daily goal is met. */
-.xl-count-slice {
-	padding: 0;
-	overflow: hidden;
+/* a goal of several times a day: the box is cut in `--n` oblique bands and filled up to
+   `--at` from its top left corner (slices.ts). Drawn as its background, border included,
+   so that the corners are those of any other box. */
+.xl-count.xl-count-slice {
+	--edge: transparent;
+	background:
+		linear-gradient(135deg, transparent calc(var(--at) - 1.6px), var(--edge) calc(var(--at) - 0.4px), var(--edge) calc(var(--at) + 0.2px), transparent calc(var(--at) + 1.2px)),
+		repeating-linear-gradient(135deg, transparent 0 calc(100% / var(--n) - 1.2px), color-mix(in srgb, var(--xl-muted) 34%, transparent) calc(100% / var(--n) - 0.5px), transparent calc(100% / var(--n))),
+		linear-gradient(135deg, var(--xl-accent) calc(var(--at) - 0.5px), transparent calc(var(--at) + 0.5px));
+	background-origin: border-box;
+	background-clip: border-box;
+	/* quieter than an empty box: the outline shouldn't shout over a half-full one */
+	border-color: color-mix(in srgb, var(--xl-accent-bright) 55%, var(--xl-accent));
 }
-.xl-slice-svg {
-	width: 100%;
-	height: 100%;
-	display: block;
-}
-.xl-slice-svg .xl-slice {
-	fill: transparent;
-	transition: fill 0.2s var(--xl-ease);
-}
-.xl-slice-svg .xl-slice.is-on {
-	/* same accent as a completed habit's filled square */
-	fill: var(--xl-accent);
-}
-.xl-slice-svg .xl-slice-line {
-	/* faint oblique divider, shown even before anything is checked off */
-	stroke: var(--xl-muted);
-	stroke-width: 1.5;
-	opacity: 0.3;
-	vector-effect: non-scaling-stroke;
-}
-/* a freshly-filled slice wipes in diagonally */
-.xl-slice-svg .xl-slice.xl-slice-anim {
-	transform-box: fill-box;
-	transform-origin: 0% 100%;
-	animation: xl-slice-in 0.28s var(--xl-ease);
-}
-@keyframes xl-slice-in {
-	from {
-		opacity: 0;
-		transform: scale(0.4);
-	}
-	to {
-		opacity: 1;
-		transform: scale(1);
-	}
-}
-
+/* the fill's bright edge while it moves */
+.xl-count.xl-count-slice.is-pouring { --edge: var(--xl-text); }
 .xl-count-minus {
 	width: 18px;
 	height: 18px;
-	border-radius: 4px;
+	border-radius: 6px;
 	border: 1px solid var(--xl-border);
 	background: var(--xl-bg);
 	color: var(--xl-muted);
@@ -906,6 +964,8 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 .xl-dot.is-today {
 	outline: 1.5px solid var(--xl-accent-bright);
 	outline-offset: 1px;
+	/* the ring's own room: it must not lie on the day before */
+	margin: 0 2.5px;
 }
 
 .xl-del {
@@ -952,36 +1012,35 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	line-height: 1;
 }
 
-/* reminder bell on a habit row: faint until hover, glows when a reminder is set */
+/* a habit with reminders: a small bell to the left of its days */
 .xl-habit-bell {
+	flex: none;
+	margin: -4px -4px -4px auto;
+	padding: 4px;
 	color: var(--xl-muted);
-	font-size: 12px;
-	opacity: 0;
-	transition: opacity 0.15s var(--xl-ease), color 0.15s var(--xl-ease);
-}
-.xl-habit-row:hover .xl-habit-bell {
-	opacity: 0.7;
+	font-size: 9px;
+	line-height: 1;
+	transition: color 0.15s var(--xl-ease);
 }
 .xl-habit-bell:hover {
 	color: var(--xl-accent-bright);
-	opacity: 1;
 }
-.xl-habit-bell.is-on {
-	color: var(--xl-accent-bright);
-	opacity: 1;
-}
+.xl-habit-bell + .xl-strip { margin-left: 0; }
+body.xl-android .xl-habit-bell { margin: -10px -9px -10px auto; padding: 10px; font-size: 11px; }
 
 /* categorie */
 .xl-category {
-	margin-bottom: 8px;
+	margin-bottom: 10px;
 }
+.xl-habit + .xl-category { margin-top: 10px; }
 
 .xl-category-head {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 2px 4px;
-	margin-bottom: 7px;
+	/* its icon stands over the boxes, as the headings of the tasks do */
+	padding: 0 6px;
+	margin-bottom: 3px;
 	color: var(--xl-muted);
 	font-size: 11px;
 	text-transform: uppercase;
@@ -993,8 +1052,10 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 .xl-category-head:active {
 	cursor: grabbing;
 }
-/* drag grip: subtle dots on the left of the category head */
+/* drag grip: subtle dots at the end of the category head */
 .xl-cat-grip {
+	order: 1;
+	margin-left: auto;
 	color: var(--xl-muted);
 	opacity: 0.45;
 	font-size: 13px;
@@ -1058,62 +1119,77 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	box-shadow: inset 0 -2px 0 var(--xl-accent-bright);
 }
 
-.xl-category-body {
-	margin-left: 10px;
-	border-left: 1px solid var(--xl-border);
-	padding-left: 8px;
-}
-
+/* the number sits in the middle of its pill: no letter spacing, which would push it left */
 .xl-group-count {
-	background: var(--xl-surface);
-	border-radius: 999px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	box-sizing: border-box;
+	min-width: 22px;
+	height: 15px;
 	padding: 0 7px;
+	border-radius: 999px;
+	background: var(--xl-surface);
 	font-size: 10px;
+	line-height: 1;
+	letter-spacing: 0;
+	font-variant-numeric: tabular-nums;
 }
 
-/* heatmap */
+/* history: weekday names on the left, then a column of seven days per week. The weeks scroll
+   and always show whole: the frame is as wide as a round number of columns. */
 .xl-heatmap {
+	--cell: 10px;
+	--step: calc(var(--cell) + 3px);
+	/* room for the ring around today, which would be cut at the edge */
+	--ring: 3px;
+	/* the names sit right against the squares; what is left of a week goes after them */
+	display: flex;
+	gap: 2px;
 	margin-top: 10px;
-	padding-top: 10px;
-	padding-bottom: 4px;
+	padding-top: 7px;
 	border-top: 1px solid var(--xl-border);
-	display: flex;
-	justify-content: flex-end; /* ancorata a destra: oggi a filo destro */
+}
+body.xl-android .xl-heatmap { --cell: 12px; }
+.xl-heatmap-days {
+	display: grid;
+	flex: none;
+	width: 18px;
+	text-align: right;
+	grid-auto-rows: var(--cell);
+	gap: 3px;
+	padding-top: var(--ring);
+	color: var(--xl-muted);
+	font-size: 9px;
+	line-height: var(--cell);
+}
+.xl-heatmap-scroll {
+	box-sizing: content-box;
+	flex: none;
+	width: calc(round(down, 100% - 20px - var(--ring), var(--step)) - 3px);
+	padding: var(--ring);
 	overflow-x: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--xl-border) transparent;
+	scroll-snap-type: x proximity;
+	scroll-padding: var(--ring);
+	scrollbar-width: none;
 }
-.xl-heatmap::-webkit-scrollbar {
-	height: 6px;
-}
-.xl-heatmap::-webkit-scrollbar-track {
-	background: transparent;
-}
-.xl-heatmap::-webkit-scrollbar-thumb {
-	background: var(--xl-border);
-	border-radius: 3px;
-}
-.xl-heatmap::-webkit-scrollbar-thumb:hover {
-	background: var(--xl-muted);
-}
-
+.xl-heatmap-scroll::-webkit-scrollbar { display: none; }
 .xl-heatmap-grid {
-	display: flex;
+	display: grid;
+	grid-auto-flow: column;
+	grid-template-rows: repeat(7, var(--cell));
+	grid-auto-columns: var(--cell);
 	gap: 3px;
 	width: max-content;
 }
 
-.xl-heatmap-col {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-}
-
 .xl-cell {
-	width: 10px;
-	height: 10px;
+	width: var(--cell, 10px);
+	height: var(--cell, 10px);
 	border-radius: 3px;
 	background: var(--xl-surface);
+	scroll-snap-align: start;
 }
 
 .xl-cell.is-done {
@@ -1242,38 +1318,35 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 }
 
 .xl-rem-chip {
-	background: var(--xl-accent-soft);
-	border-radius: 999px;
-	padding: 2px 8px 2px 10px;
-	font-size: 11px;
-	display: flex;
+	display: inline-flex;
 	align-items: center;
-	gap: 5px;
+	height: 24px;
+	padding-left: 9px;
+	border-radius: 7px;
+	background: var(--xl-accent-soft);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
 }
 
 .xl-rem-chip-x {
-	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 100%;
+	padding: 0;
+	border: none;
+	background: none;
 	color: var(--xl-muted);
+	font: inherit;
 	font-size: 13px;
+	line-height: 1;
+	cursor: pointer;
 }
 
 .xl-rem-chip-x:hover {
 	color: var(--xl-overdue);
-}
-
-.xl-rem-add {
-	display: flex;
-	gap: 5px;
-}
-
-.xl-rem-input {
-	background: var(--xl-bg2);
-	border: 1px solid var(--xl-border);
-	border-radius: 6px;
-	color: var(--xl-text);
-	font-family: var(--xl-mono);
-	font-size: 11px;
-	padding: 2px 5px;
 }
 
 .xl-rem-addbtn {
@@ -1354,9 +1427,13 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	color: var(--xl-text);
 	pointer-events: none;
 }
+/* a filled mark, so it stands out with a neutral accent too. It takes no room of its own:
+   the letters must stay exactly under the input's */
 .xl-smart {
-	color: var(--xl-accent-bright);
-	font-weight: 600;
+	color: #fff;
+	background: color-mix(in srgb, var(--xl-accent) 80%, transparent);
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--xl-accent) 80%, transparent);
+	border-radius: 3px;
 }
 
 .xl-add-date,
@@ -1556,14 +1633,11 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 }
 
 .xl-add-btn {
-	width: 27px;
-	height: 27px;
-	border-radius: 6px;
 	background: var(--xl-accent);
 	color: var(--xl-text);
 	border: none;
+	padding: 0;
 	cursor: pointer;
-	font-size: 16px;
 }
 
 /* ---------- todo ---------- */
@@ -1577,6 +1651,8 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 .xl-group {
 	margin-bottom: 8px;
 }
+/* and as much above one that follows loose tasks */
+.xl-todo-scroll > .xl-todo + .xl-group { margin-top: 8px; }
 
 .xl-group-title {
 	font-size: 11px;
@@ -1584,7 +1660,9 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	text-transform: uppercase;
 	letter-spacing: 0.12em;
 	color: var(--xl-muted);
-	margin: 0 0 4px;
+	margin: 0 0 3px;
+	/* its text starts where the boxes of its tasks do */
+	padding: 0 6px;
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -1596,9 +1674,51 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	display: none;
 }
 
+/* a group opens and closes by its height; the arrow says that it does, and which way */
+.xl-chevron {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	margin: 0 5px 0 auto;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
+	border-radius: 1px;
+	transform: translateY(-2px) rotate(45deg);
+	opacity: 0.6;
+	transition: transform 0.26s var(--xl-ease), opacity 0.15s;
+}
+details:not([open]) > summary > .xl-chevron { transform: translateX(-1px) rotate(-45deg); }
+summary:hover > .xl-chevron { opacity: 1; }
+.xl-group,
+.xl-done-group { interpolate-size: allow-keywords; }
+.xl-group::details-content,
+.xl-done-group::details-content {
+	height: 0;
+	opacity: 0;
+	overflow: clip;
+	/* what flies off a box, and the finger's reach around it, go past the edge */
+	overflow-clip-margin: 14px;
+	transition: height 0.28s var(--xl-ease), opacity 0.2s ease, content-visibility 0.28s allow-discrete;
+}
+.xl-group[open]::details-content,
+.xl-done-group[open]::details-content { height: auto; opacity: 1; }
+
 .xl-group-overdue .xl-group-title {
 	color: var(--xl-overdue);
 }
+
+/* what was pinned comes before everything: the one group on a ground of its own, with its pin */
+.xl-group-pinned {
+	margin: 0 0 9px;
+	/* nothing at the sides: its boxes stay in line with all the others */
+	padding: 8px 0 6px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--xl-text) 6%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xl-text) 9%, transparent);
+}
+.xl-group-pinned .xl-group-title { color: var(--xl-text); font-weight: 700; }
+.xl-group-pinned .xl-group-count { background: color-mix(in srgb, var(--xl-text) 14%, transparent); }
+.xl-group-pin { font-family: var(--xl-nerd); font-size: 1.15em; letter-spacing: 0; line-height: 1; transform: rotate(35deg); }
 
 /* tasks exported from a note: their own section, above the date groups */
 .xl-group-source .xl-group-title {
@@ -1631,7 +1751,12 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 }
 
 .xl-todo {
-	padding: 3px 6px;
+	--box: 16px;
+	--pad: var(--task-gap, 3px);
+	/* a subtask's box starts a little to the right of the one above it */
+	--nest: 21px;
+	position: relative;
+	padding: var(--pad) 6px var(--pad) calc(6px + var(--level, 0) * var(--nest));
 	border-radius: 6px;
 	font-size: 12px;
 	line-height: 1.3;
@@ -1640,6 +1765,29 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 .xl-todo:hover {
 	background: var(--xl-bg2);
 }
+
+/* the branch: down from the middle of a task's box, across to the box of each subtask */
+.xl-branch {
+	--mid: calc(var(--pad) + var(--box) / 2);
+	position: absolute;
+	left: calc(6px + var(--at) * var(--nest) + var(--box) / 2 - 0.5px);
+	width: 1px;
+	background: color-mix(in srgb, var(--xl-muted) 55%, var(--xl-bg));
+	pointer-events: none;
+}
+/* from a little above, where the rows have some room between them */
+.xl-branch.is-through { top: -4px; bottom: 0; }
+.xl-branch.is-to { top: -4px; height: calc(var(--mid) + 4px); }
+.xl-branch.is-to::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: calc(var(--nest) - var(--box) / 2);
+	height: 1px;
+	background: inherit;
+}
+.xl-branch.is-from { top: calc(var(--pad) + var(--box)); bottom: 0; }
 
 .xl-todo-main {
 	display: flex;
@@ -1662,7 +1810,7 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 }
 
 .xl-todo-desc {
-	margin: 1px 0 3px 24px;
+	margin: 1px 0 -1px 24px;
 	color: var(--xl-muted);
 	font-size: 11px;
 	word-break: break-word;
@@ -1690,7 +1838,6 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 
 .xl-prio-highest { background: var(--xl-prio-highest); }
 .xl-prio-high { background: var(--xl-prio-high); }
-.xl-prio-medium { background: var(--xl-prio-medium); }
 .xl-prio-low { background: var(--xl-prio-low); }
 .xl-prio-lowest { background: var(--xl-prio-lowest); }
 .xl-prio-none { background: transparent; }
@@ -1720,7 +1867,11 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	font-variant-numeric: tabular-nums;
 }
 
+.xl-done-group summary::-webkit-details-marker { display: none; }
 .xl-done-group summary {
+	display: flex;
+	align-items: center;
+	list-style: none;
 	font-size: 11px;
 	text-transform: uppercase;
 	letter-spacing: 0.12em;
@@ -1832,10 +1983,18 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	animation: xl-panel-in 0.34s var(--xl-ease) both;
 }
 
-@keyframes xl-backdrop-in {
-	from { opacity: 0; }
-	to { opacity: 1; }
-}
+/* the screen darkens where it is; only the panel moves */
+@keyframes xl-backdrop-in { from { background-color: transparent; } }
+@keyframes xl-backdrop-out { to { background-color: transparent; } }
+@keyframes xl-sheet-in { from { transform: translateY(100%); } }
+@keyframes xl-sheet-out { to { transform: translateY(100%); } }
+@keyframes xl-panel-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+.xl-overlay.is-dimmed,
+.xl-overlay.is-still,
+.xl-overlay.is-still > * { animation: none; }
+.xl-overlay.is-leaving { pointer-events: none; animation: xl-backdrop-out 0.2s ease both; }
+.xl-overlay.is-leaving > * { animation: xl-panel-out 0.2s ease-in both; }
 
 @keyframes xl-panel-in {
 	from { opacity: 0; transform: translateY(14px) scale(0.96); }
@@ -1849,9 +2008,8 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 
 @media (prefers-reduced-motion: reduce) {
 	.xl-overlay,
-	.xl-settings,
-	.xl-task-modal,
-	.xl-ctx-menu { animation: none; }
+	.xl-overlay > *,
+	.xl-ctx-menu { animation: none !important; }
 }
 
 .xl-settings-title {
@@ -1919,12 +2077,34 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	flex-direction: column;
 	gap: 6px;
 }
-.xl-bh-item,
-.xl-bh-add {
+.xl-bh-item {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 }
+.xl-bh-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.xl-bh-manage:empty { display: none; }
+.xl-bh-choice {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 34px;
+	padding: 0 12px;
+	border: 1px solid var(--xl-border);
+	border-radius: 10px;
+	background: var(--xl-surface);
+	color: var(--xl-text);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+.xl-bh-choice:hover { border-color: var(--xl-accent-bright); }
+.xl-bh-choice-ico { display: inline-flex; align-items: center; justify-content: center; width: 18px; }
+body.xl-android .xl-bh-choice { height: 46px; padding: 0 15px; border-radius: 12px; font-size: 14.5px; }
 .xl-bh-ico {
 	width: 26px;
 	height: 26px;
@@ -2004,7 +2184,7 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	border-color: var(--xl-accent);
 }
 
-/* ---------- import screen (TickTick / Todoist) ---------- */
+/* ---------- import screen (TickTick) ---------- */
 .xl-import-modal {
 	background: var(--xl-panel, var(--xl-bg));
 	border: 1px solid var(--xl-border);
@@ -2017,11 +2197,33 @@ body.xl-android .xl-badpanel-full .xl-bad-count { margin-left: auto; font-size: 
 	flex-direction: column;
 	gap: 12px;
 	box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, var(--xl-text) 22%, transparent) transparent;
+}
+/* the guide is long: the buttons stay in sight */
+.xl-import-modal > .xl-import-actions {
+	position: sticky;
+	bottom: -18px;
+	margin: 0 -18px -18px;
+	padding: 12px 18px;
+	border-top: 1px solid var(--xl-border);
+	background: inherit;
 }
 .xl-import-title {
 	font-family: var(--xl-head, var(--xl-mono));
 	font-size: 16px;
 	color: var(--xl-text);
+}
+.xl-import-head {
+	margin-top: 4px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--xl-text);
+}
+.xl-import-text {
+	font-size: 12px;
+	color: var(--xl-muted);
+	line-height: 1.35;
 }
 .xl-import-steps {
 	margin: 0;
@@ -2203,18 +2405,17 @@ body.xl-sync-failed::after {
 .xl-tile-body::-webkit-scrollbar-thumb,
 .xl-habit-scroll::-webkit-scrollbar-thumb,
 .xl-settings::-webkit-scrollbar-thumb {
-	background: transparent;
+	background: var(--thumb);
 	border: 3px solid transparent;
 	border-radius: 999px;
 	background-clip: padding-box;
 }
-.xl-grid:hover::-webkit-scrollbar-thumb,
-.xl-tile-body:hover::-webkit-scrollbar-thumb,
-.xl-habit-scroll:hover::-webkit-scrollbar-thumb,
-.xl-settings:hover::-webkit-scrollbar-thumb {
-	background: var(--xl-muted);
-	background-clip: padding-box;
-}
+/* only the list under the mouse shows its own. The colour goes through a property of the list
+   itself: the bar isn't drawn again when only its own :hover rule stops matching, and stayed lit
+   after the mouse had left. xl-mouse goes when the mouse leaves the window */
+:is(.xl-grid, .xl-tile-body, .xl-habit-scroll, .xl-settings) { --thumb: transparent; }
+body.xl-mouse :is(.xl-grid:not(:has(.xl-tile:hover)), .xl-tile-body, .xl-habit-scroll):hover,
+.xl-settings:hover { --thumb: var(--xl-muted); }
 .xl-grid::-webkit-scrollbar-thumb:hover,
 .xl-tile-body::-webkit-scrollbar-thumb:hover,
 .xl-habit-scroll::-webkit-scrollbar-thumb:hover,
@@ -2236,31 +2437,121 @@ body.xl-sync-failed::after {
 /* ============================ Android (WebView) ============================
    The exact same UI, hosted full-screen in a native WebView. There's no OS
    window frame, no cursor to hover-reveal the top bar, and fingers need room —
-   so the bar sits in the normal flow, system-bar insets are respected, the
-   floating docked brand mark is dropped, and tap targets grow. */
+   so the bar sits in the normal flow, system-bar insets are respected
+   and tap targets grow. */
 body.xl-android,
 body.xl-android .xl-app {
 	/* dynamic viewport: don't let Android's status / gesture bars clip the app */
-	height: 100dvh;
+	height: calc(100dvh - var(--xl-ime, 0px));
 }
 body.xl-android .xl-topbar {
 	position: static;
 	transform: none;
 	opacity: 1;
 	-webkit-app-region: auto;
+	box-sizing: border-box;
+	height: calc(8px + 42px + 8px + var(--xl-safe-top));
+	padding-bottom: 8px;
 	padding-top: calc(8px + var(--xl-safe-top));
 	padding-left: calc(12px + var(--xl-safe-left));
 	padding-right: calc(12px + var(--xl-safe-right));
 }
-/* the docked brand glyph floats over the bar's wordmark on desktop; on a phone
-   the bar is in-flow, so it would double up — hide it and reclaim the margin */
-body.xl-android .xl-brand { display: none; }
-body.xl-android .xl-logo { margin-left: 0; }
+/* the mark sits left of the wordmark as on the PC, on the centre line of the bar below the
+   status bar; `finishBoot` measures this spot and flies the startup logo to it */
+body.xl-android .xl-brand.is-docked {
+	top: calc(8px + 21px + var(--xl-safe-top));
+	left: calc(12px + 10px + var(--xl-safe-left));
+	width: 20px;
+	height: 20px;
+}
+body.xl-android .xl-logo { margin-left: 28px; }
 
 /* roomier touch targets */
-body.xl-android .xl-tab { font-size: 13px; padding: 9px 13px; }
+body.xl-android .xl-tab { font-size: 14px; padding: 10px 13px; }
 body.xl-android .xl-icon-btn,
-body.xl-android .xl-tab-add { min-width: 36px; min-height: 36px; }
+body.xl-android .xl-tab-add { min-width: 40px; min-height: 40px; }
+
+/* a full screen has room the widgets don't: boxes 20px instead of 16, words 14 instead of 12,
+   and every box answers a finger that lands around it, not only on it */
+body.xl-android .xl-check,
+body.xl-android .xl-check-sm,
+body.xl-android .xl-count { width: 20px; min-width: 20px; height: 20px; border-radius: 6px; position: relative; overflow: visible; }
+body.xl-android .xl-count:not(.is-done) { font-size: 11px; }
+body.xl-android .xl-check.is-done::after,
+body.xl-android .xl-count.is-done::after { -webkit-mask-size: 16px 16px; mask-size: 16px 16px; }
+body.xl-android .xl-check::before,
+body.xl-android .xl-count::before,
+body.xl-android .xl-count-minus::before { content: ""; position: absolute; inset: -10px -5px -10px -14px; }
+body.xl-android .xl-count-minus { position: relative; width: 28px; height: 28px; margin: -4px 0 -4px -1px; border-radius: 8px; font-size: 16px; }
+body.xl-android .xl-count-minus::before { inset: -6px -8px -6px -4px; }
+
+body.xl-android .xl-section-title { font-size: 16px; }
+body.xl-android .xl-habit { padding: calc(var(--habit-gap, 3px) + 4px) 2px; margin-bottom: 3px; }
+body.xl-android .xl-habit:hover { background: none; }
+body.xl-android .xl-habit:has(> .xl-habit-expand) { margin: 0 -10px 10px; padding: 9px 12px 12px; border-radius: 14px; background: var(--xl-bg2); }
+body.xl-android .xl-habit-row { gap: 10px; }
+body.xl-android .xl-habit-name { font-size: 14px; }
+body.xl-android .xl-habit-icon { font-size: 15px; width: 19px; }
+body.xl-android .xl-habit-icon svg { width: 17px; height: 17px; }
+body.xl-android .xl-streak { font-size: 12.5px; }
+body.xl-android .xl-dot { width: 9px; height: 9px; }
+body.xl-android .xl-category-head { font-size: 12.5px; padding: 6px 2px; margin-bottom: 0; }
+body.xl-android .xl-category-icon svg { width: 16px; height: 16px; }
+body.xl-android .xl-category-name-input { font-size: 14px; padding: 4px 8px; }
+body.xl-android .xl-pin-grip { width: 22px; margin: -6px -4px -6px -2px; padding: 6px 4px 6px 0; font-size: 16px; line-height: 20px; }
+body.xl-android .xl-cat-grip { font-size: 16px; padding: 4px; margin: -4px -4px -4px auto; }
+body.xl-android .xl-habit-settings-toggle { font-size: 13px; padding: 12px 12px 8px 0; }
+body.xl-android .xl-heatmap-days { font-size: 10px; }
+body.xl-android .xl-heatmap-caption { font-size: 12.5px; margin-top: 8px; }
+
+body.xl-android .xl-todo-scroll { gap: 3px; }
+body.xl-android .xl-todo { --box: 20px; --pad: calc(var(--task-gap, 3px) + 4px); --nest: 27px; font-size: 14px; line-height: 1.35; }
+body.xl-android .xl-todo-text { line-height: 20px; }
+body.xl-android .xl-todo-main > .xl-prio-dot { margin-top: 6px; }
+body.xl-android .xl-todo-main { gap: 10px; }
+body.xl-android .xl-todo-desc { font-size: 12.5px; margin: 1px 0 -2px 31px; }
+body.xl-android .xl-due { font-size: 12.5px; }
+body.xl-android .xl-task-time { font-size: 11.5px; }
+body.xl-android .xl-group-title { font-size: 12.5px; padding: 9px 0; margin: -3px 0 0; }
+body.xl-android .xl-chevron { width: 9px; height: 9px; margin-right: 8px; }
+body.xl-android .xl-group-count { min-width: 24px; height: 17px; font-size: 10px; }
+body.xl-android .xl-folder-title { font-size: 14px; padding: 6px 0; }
+body.xl-android .xl-media-thumb,
+body.xl-android .xl-media-file { width: 28px; height: 28px; margin: -4px 0; border-radius: 6px; }
+
+/* the row where things are added */
+body.xl-android .xl-add { --key: 38px; --plus: 42px; gap: 6px; margin-bottom: 11px; }
+
+/* menus and pickers: a row or a day is as tall as a fingertip */
+body.xl-android .xl-ctx-item { font-size: 14.5px; padding: 12px 14px; gap: 12px; }
+body.xl-android .xl-datepop-dow,
+body.xl-android .xl-datepop-grid { grid-template-columns: repeat(7, 42px); }
+body.xl-android .xl-datepop-day { height: 40px; font-size: 14px; border-radius: 10px; }
+body.xl-android .xl-timepop-col { width: 76px; height: 230px; }
+body.xl-android .xl-timepop-opt { font-size: 15px; padding: 11px 0; }
+body.xl-android .xl-pickpop-foot-btn { font-size: 13.5px; padding: 11px; }
+
+/* the sheets */
+body.xl-android .xl-set-row { min-height: 42px; font-size: 14px; }
+body.xl-android .xl-set-btn { min-height: 38px; font-size: 13.5px; padding: 8px 15px; border-radius: 10px; }
+body.xl-android .xl-set-select,
+body.xl-android .xl-set-input { min-height: 36px; font-size: 13.5px; padding: 6px 9px; border-radius: 10px; }
+body.xl-android .xl-tm-text { font-size: 16px; padding: 12px; border-radius: 12px; }
+body.xl-android .xl-tm-notes { font-size: 14px; }
+body.xl-android .xl-tm-date,
+body.xl-android .xl-tm-time,
+body.xl-android .xl-tm-prio { min-height: 44px; font-size: 14px; padding: 9px 12px; border-radius: 12px; }
+body.xl-android .xl-tm-nest { font-size: 15px; }
+body.xl-android .xl-tm-sub,
+body.xl-android .xl-tm-subrow,
+body.xl-android .xl-tm-under { min-height: 42px; gap: 11px; }
+body.xl-android .xl-tm-hit { padding-top: 11px; padding-bottom: 11px; }
+body.xl-android .xl-tm-save,
+body.xl-android .xl-tm-cancel { min-height: 46px; font-size: 14.5px; padding: 10px 20px; border-radius: 12px; }
+body.xl-android .xl-tm-mcell,
+body.xl-android .xl-tm-madd { width: 76px; height: 76px; border-radius: 12px; }
+/* no mouse to reveal it with */
+body.xl-android .xl-tm-mrm { opacity: 1; width: 26px; height: 26px; line-height: 24px; font-size: 16px; }
 
 /* phone tabs are single-purpose and full-screen: one column, the tile fills the
    viewport (its own body scrolls), no modular grid. Last rows clear the gesture bar. */
@@ -2275,8 +2566,11 @@ body.xl-android .xl-tile {
 	grid-row: auto !important;
 }
 
-/* overlays become bottom sheets: full width, rounded top, clear of system bars */
-body.xl-android .xl-overlay { align-items: flex-end; }
+/* overlays become bottom sheets: full width, rounded top, clear of system bars. Same look and
+   timing as the sheets of the home-screen widgets (Sheet.kt) */
+body.xl-android .xl-overlay { align-items: flex-end; padding-bottom: var(--xl-ime, 0px); transition: padding-bottom 0.24s var(--xl-ease); }
+body.xl-android .xl-overlay:not(.is-still, .is-leaving) > * { animation: xl-sheet-in 0.34s var(--xl-ease) both; }
+body.xl-android .xl-overlay.is-leaving > * { animation: xl-sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both; }
 body.xl-android .xl-settings,
 body.xl-android .xl-task-modal,
 body.xl-android .xl-badmanage-modal,
@@ -2284,8 +2578,14 @@ body.xl-android .xl-import-modal,
 body.xl-android .xl-icon-modal {
 	width: 100vw !important;
 	max-width: 100vw;
-	max-height: 88dvh;
-	border-radius: 16px 16px 0 0;
+	/* stands on the keyboard when there is one */
+	max-height: min(88dvh, calc(100dvh - var(--xl-ime, 0px) - var(--xl-safe-top) - 12px));
+	background: var(--xl-bg2);
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	border-width: 1px 0 0;
+	border-radius: 22px 22px 0 0;
+	box-shadow: none;
 	padding-bottom: calc(18px + var(--xl-safe-bottom));
 }
 
@@ -2609,6 +2909,19 @@ body.xl-android .xl-icon-modal {
 	margin-bottom: 0;
 }
 
+/* a task and its subtasks close as one, like a window that shuts from below */
+.xl-leaving {
+	display: flex;
+	flex-direction: column;
+	gap: inherit;
+	flex: none;
+	transition: max-height 0.46s cubic-bezier(.45, .05, .25, 1), opacity 0.4s ease-in;
+}
+/* moving the rows would play their animations again */
+.xl-leaving * { animation: none !important; }
+.xl-leaving .xl-crossing { transition: none; }
+.xl-leaving .xl-crossing::after { animation: none; transform: none; }
+
 /* ===== intro coordinata: logo persistente + velo glass + entrata contenuto ===== */
 
 /* logo that starts from the center and "solidifies" into the header */
@@ -2737,6 +3050,27 @@ body.xl-reveal .xl-brand {
 	font-size: 18px;
 	color: var(--xl-accent-bright);
 }
+.xl-tm-head { display: flex; align-items: center; gap: 8px; }
+.xl-tm-head .xl-tm-title { flex: 1; }
+.xl-tm-key {
+	width: 32px;
+	height: 32px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 1px solid var(--xl-border);
+	border-radius: 9px;
+	background: var(--xl-surface);
+	color: var(--xl-text);
+	font-family: var(--xl-nerd);
+	font-size: 14px;
+	line-height: 1;
+	cursor: pointer;
+}
+.xl-tm-key:hover { border-color: var(--xl-accent-bright); }
+.xl-tm-key.is-set { background: var(--xl-accent); border-color: var(--xl-accent); }
+.xl-task-modal > * { flex: none; }
 .xl-tm-text {
 	width: 100%;
 	background: var(--xl-bg2);
@@ -2747,6 +3081,15 @@ body.xl-reveal .xl-brand {
 	font-size: 14px;
 	padding: 9px 10px;
 	box-sizing: border-box;
+}
+.xl-tm-notes {
+	display: block;
+	min-height: 0;
+	max-height: 130px;
+	resize: none;
+	font-size: 12.5px;
+	line-height: 1.45;
+	scrollbar-width: thin;
 }
 .xl-tm-row {
 	display: flex;
@@ -2778,6 +3121,59 @@ body.xl-reveal .xl-brand {
 .xl-tm-prio .xl-nf-icon { font-size: 13px; }
 .xl-tm-prio-label { flex: 1; text-align: left; }
 .xl-tm-prio-caret { color: var(--xl-muted); font-size: 10px; }
+/* subtasks, and the task this one is under */
+.xl-tm-nest { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.xl-tm-nest-ico { display: inline-flex; flex: 0 0 auto; color: var(--xl-muted); }
+.xl-tm-subs { display: flex; flex-direction: column; max-height: 150px; overflow-y: auto; }
+.xl-tm-sub,
+.xl-tm-subrow,
+.xl-tm-under {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	padding: 0 6px;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--xl-text);
+	font: inherit;
+	text-align: left;
+}
+.xl-tm-sub > span:nth-child(2),
+.xl-tm-under-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.xl-tm-sub,
+.xl-tm-under { cursor: pointer; }
+button.xl-tm-sub:hover,
+.xl-tm-under:hover { background: var(--xl-surface); }
+.xl-tm-under:not(.is-set) { color: var(--xl-muted); }
+.xl-tm-under-out { padding: 2px 8px; color: var(--xl-muted); font-size: 15px; cursor: pointer; }
+.xl-tm-under-out:hover { color: var(--xl-text); }
+.xl-tm-subadd { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--xl-text); font: inherit; }
+.xl-tm-subadd::placeholder { color: var(--xl-muted); }
+.xl-tm-pick { display: none; flex-direction: column; gap: 6px; padding-top: 6px; }
+.xl-tm-pick.is-open { display: flex; }
+.xl-tm-search { font-size: 13px; padding: 7px 10px; }
+.xl-tm-found { max-height: 168px; overflow-y: auto; }
+.xl-tm-found,
+.xl-tm-subs { scrollbar-width: thin; scrollbar-color: var(--xl-border) transparent; }
+.xl-tm-hit {
+	display: block;
+	width: 100%;
+	padding: 6px 10px;
+	border: none;
+	border-radius: 7px;
+	background: transparent;
+	color: var(--xl-text);
+	font: inherit;
+	text-align: left;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.xl-tm-hit:hover { background: var(--xl-surface); }
+.xl-tm-none { padding: 6px 10px; color: var(--xl-muted); }
 .xl-tm-actions {
 	display: flex;
 	justify-content: flex-end;
@@ -2950,17 +3346,13 @@ body.xl-reveal .xl-brand {
 	color: #fff !important;
 }
 
-/* animazione di cambio tab (slide + fade) */
-@keyframes xl-slide-r {
-	from { opacity: 0; transform: translateX(26px); }
-	to { opacity: 1; transform: none; }
-}
-@keyframes xl-slide-l {
-	from { opacity: 0; transform: translateX(-26px); }
-	to { opacity: 1; transform: none; }
-}
-.xl-grid.xl-slide-r { animation: xl-slide-r 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
-.xl-grid.xl-slide-l { animation: xl-slide-l 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+/* sections side by side (pager.ts): the ground of the active tab goes from one to the other */
+.xl-tabs { position: relative; }
+.xl-tabs > .xl-tab { position: relative; z-index: 1; }
+.xl-tab-pill { position: absolute; z-index: 0; border-radius: var(--tab-radius, 8px); background: var(--xl-accent); pointer-events: none; }
+.xl-tabs.is-turning > .xl-tab { background: none; border-color: transparent; transition: color .15s; }
+.xl-grid, .xl-ov, .xl-badpanel-full { touch-action: pan-y; }
+.xl-heatmap-scroll { touch-action: auto; }
 
 /* ---------- selettore icone lucide ---------- */
 .xl-icon-modal {
@@ -3022,23 +3414,52 @@ body.xl-reveal .xl-brand {
 .xl-icon-tile:hover { background: var(--xl-bg2); border-color: var(--xl-border); }
 .xl-icon-tile svg { width: 18px; height: 18px; }
 
-/* icon button in the "new habit" form + clickable icon */
-.xl-add-icon {
-	width: 27px;
-	height: 27px;
-	flex: 0 0 auto;
-	background: var(--xl-bg2);
-	border: 1px solid var(--xl-border);
-	border-radius: 6px;
-	color: var(--xl-muted);
-	cursor: pointer;
+/* making a category: its icon as it will be, next to its name */
+.xl-cat-preview {
+	flex: none;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	font-size: 13px;
+	width: 38px;
+	border-radius: 9px;
+	background: var(--xl-accent);
+	color: var(--xl-text);
 }
-.xl-add-icon:hover { border-color: var(--xl-accent-bright); color: var(--xl-text); }
-.xl-add-icon svg { width: 15px; height: 15px; }
+.xl-icon-modal > .xl-icon-search { flex: none; }
+.xl-icon-tile.is-on { background: var(--xl-accent); border-color: transparent; }
+
+/* which category: icon and name, next to the new habit's name and in a habit's settings */
+.xl-add-cat,
+.xl-set-cat {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	max-width: 42%;
+	padding: 0 9px;
+	border: 1px solid var(--xl-border);
+	border-radius: 9px;
+	background: var(--xl-bg2);
+	color: var(--xl-muted);
+	font-family: var(--xl-mono);
+	cursor: pointer;
+}
+.xl-add-cat { height: var(--key); border-radius: calc(3px + var(--key) * 0.16); font-size: calc(6px + var(--key) * 0.21); }
+body:not(.xl-android) .xl-add-cat { gap: 5px; padding: 0 7px; }
+body:not(.xl-android) .xl-add-cat svg { width: 13px; height: 13px; }
+.xl-set-cat { height: 28px; max-width: 60%; margin-left: auto; font-size: 12px; }
+.xl-add-cat:hover,
+.xl-set-cat:hover { border-color: var(--xl-muted); }
+.xl-add-cat.is-set,
+.xl-set-cat.is-set { color: var(--xl-text); }
+.xl-cat-ico { display: inline-flex; flex: none; }
+.xl-cat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-cat-caret { flex: none; font-size: 10px; opacity: 0.6; }
+@container (max-width: 330px) {
+	/* no room for both names: the icon stays */
+	.xl-add-cat { padding: 0 7px; }
+	.xl-add-cat .xl-cat-name { display: none; }
+}
 .xl-habit-icon-btn { cursor: pointer; }
 
 /* onboarding: bottoni secondari */
@@ -3217,6 +3638,17 @@ body.xl-reveal .xl-topbar {
 .xl-ctx-item.is-disabled:hover {
 	background: transparent;
 }
+.xl-ctx-check {
+	flex: none;
+	width: 13px;
+	height: 13px;
+}
+.xl-ctx-check.is-on {
+	background: currentColor;
+	-webkit-mask: var(--xl-tick) center / 13px 13px no-repeat;
+	mask: var(--xl-tick) center / 13px 13px no-repeat;
+}
+.xl-ctx-check.is-new { animation: xl-tick-draw 0.22s cubic-bezier(0.3, 0, 0.3, 1); }
 .xl-ctx-icon {
 	width: 16px;
 	text-align: center;
@@ -3227,6 +3659,8 @@ body.xl-reveal .xl-topbar {
 .xl-ctx-label {
 	flex: 1;
 }
+.xl-ctx-icon:has(svg) { display: inline-flex; justify-content: center; }
+.xl-ctx-hint { flex: none; padding-left: 14px; font-size: 0.88em; color: var(--xl-muted); }
 .xl-ctx-arrow {
 	opacity: 0.6;
 	font-size: 10px;
@@ -3447,20 +3881,6 @@ body.xl-reveal .xl-topbar {
 /* align the first-line markers with wrapped task text */
 .xl-todo-main > .xl-prio-dot {
 	margin-top: 5px;
-}
-
-/* ---------- draggable tasks ---------- */
-.xl-draggable {
-	cursor: grab;
-}
-.xl-draggable.is-dragging {
-	opacity: 0.5;
-}
-.xl-draggable.xl-drop-before {
-	box-shadow: inset 0 2px 0 var(--xl-accent-bright);
-}
-.xl-draggable.xl-drop-after {
-	box-shadow: inset 0 -2px 0 var(--xl-accent-bright);
 }
 
 /* ---------- docked bad-habits strip (strip.html) ---------- */
@@ -3849,3 +4269,305 @@ body.xl-reveal .xl-topbar {
 	flex-direction: column;
 	gap: 8px;
 }
+
+/* the linked vault folder can't be found */
+.xl-lost {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 12px 8px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--xl-surface);
+	color: var(--xl-text);
+	font-size: 13px;
+}
+
+/* ---------- the row where things are added ---------- */
+/* Same proportions on the PC and on the phone, small for a mouse and larger for a finger: square
+   keys of one size, the "+" a little bigger. They never stretch: the field gives way. */
+.xl-section { container-type: inline-size; }
+.xl-add { --key: 24px; --plus: 26px; gap: 4px; margin-bottom: 8px; }
+.xl-add input,
+.xl-add select,
+.xl-add-mirror,
+.xl-add .xl-df-text {
+	height: var(--key);
+	padding: 0 calc(2px + var(--key) * 0.2);
+	border-radius: calc(3px + var(--key) * 0.16);
+	font-size: calc(6px + var(--key) * 0.21);
+}
+.xl-add-field { height: var(--key); }
+.xl-add-mirror { line-height: calc(var(--key) - 2px); }
+.xl-add .xl-pickbtn-wrap { flex: none; }
+.xl-add .xl-sort-btn,
+.xl-add .xl-pickbtn,
+.xl-add .xl-add-prio,
+.xl-add .xl-add-btn {
+	flex: none;
+	width: var(--key);
+	height: var(--key);
+	padding: 0;
+	border-radius: calc(3px + var(--key) * 0.16);
+	font-size: calc(4px + var(--key) * 0.33);
+}
+.xl-add .xl-add-btn { width: var(--plus); height: var(--plus); }
+.xl-add .xl-add-btn svg { width: 58%; height: 58%; }
+
+/* phone, away from the PC: the key that has Obsidian Sync catch up */
+.xl-synckey {
+	position: fixed;
+	right: 18px;
+	bottom: calc(18px + var(--xl-safe-bottom, 0px));
+	z-index: 40;
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	height: 50px;
+	padding: 0 19px 0 16px;
+	border: 1px solid var(--xl-border);
+	border-radius: 16px;
+	background: var(--xl-surface);
+	color: var(--xl-text);
+	font: inherit;
+	font-size: 15px;
+	box-shadow: 0 8px 26px rgba(0, 0, 0, .45);
+	opacity: 0;
+	translate: 0 14px;
+	pointer-events: none;
+	transition: opacity .2s ease, translate .3s var(--xl-ease);
+}
+.xl-away .xl-synckey { opacity: 1; translate: 0 0; pointer-events: auto; }
+/* never over what is being written, nor over the last row */
+body.xl-android:has(.xl-overlay) .xl-synckey { opacity: 0; pointer-events: none; }
+
+/* ---------- pinned tasks: put in order by hand ---------- */
+.xl-pin-block { border-radius: 8px; }
+.xl-pin-block.is-orderable { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* its handle, the categories' own, in line with the title */
+.xl-pin-grip {
+	flex: none;
+	align-self: flex-start;
+	width: 14px;
+	margin-left: 1px;
+	color: var(--xl-muted);
+	opacity: 0.45;
+	font-size: 13px;
+	line-height: 16px;
+	letter-spacing: -1px;
+	text-align: right;
+	cursor: grab;
+	touch-action: none;
+	transition: opacity 0.14s ease;
+}
+.xl-pin-block:hover .xl-pin-grip { opacity: 0.85; }
+.xl-pin-block.is-ordering { position: relative; transition: transform .17s var(--xl-ease); }
+.xl-pin-block.is-ordering .xl-todo:hover { background: none; }
+.xl-pin-block.is-lifted {
+	z-index: 3;
+	transition: box-shadow .15s ease, background .15s ease;
+	background: var(--xl-surface);
+	box-shadow: 0 0 0 1px var(--xl-border), 0 10px 26px rgba(0, 0, 0, .45);
+	cursor: grabbing;
+}
+
+/* the phone's row to add a task: field and "+"; the keys come under them while one writes */
+body.xl-android .xl-add:has(.xl-add-pin) { flex-wrap: wrap; row-gap: 8px; }
+body.xl-android .xl-add:has(.xl-add-pin)::after { content: ""; order: 2; flex-basis: 100%; height: 0; display: none; }
+body.xl-android .xl-add:has(.xl-add-pin) .xl-add-btn { order: 1; }
+body.xl-android .xl-add:has(.xl-add-pin) :is(.xl-pickbtn-wrap, .xl-add-prio, .xl-add-pin) { display: none; order: 3; }
+body.xl-android .xl-add.is-open { --row: 44px; }
+body.xl-android .xl-add.is-open::after { display: block !important; margin-top: -8px; }
+body.xl-android .xl-add.is-open :is(.xl-pickbtn-wrap, .xl-add-prio, .xl-add-pin) { display: inline-flex !important; animation: xl-keys-in .22s var(--xl-ease) both; }
+body.xl-android .xl-add.is-open :is(.xl-pickbtn, .xl-add-prio) { width: 48px; height: 42px; }
+@keyframes xl-keys-in { from { opacity: 0; translate: 0 -8px; } }
+
+/* the phone's edit sheet: the same spaces as the one the widget opens (QuickSheetActivity.kt) */
+body.xl-android .xl-task-modal { gap: 10px; padding: 18px 16px calc(16px + var(--xl-safe-bottom)); overflow-y: auto; }
+body.xl-android .xl-tm-key { width: 48px; height: 46px; border-radius: 12px; font-size: 17px; }
+body.xl-android .xl-tm-text { background: var(--xl-surface); line-height: 1.4; }
+body.xl-android .xl-tm-notes { min-height: 64px; }
+body.xl-android .xl-tm-actions { margin-top: 4px; }
+body.xl-android .xl-tm-row { align-items: center; }
+body.xl-android .xl-tm-prio .xl-nf-icon { font-size: 16px; }
+body.xl-android .xl-tm-prio-caret { display: none; }
+body.xl-android .xl-tm-prio { min-width: 0; }
+body.xl-android .xl-tm-nest-ico svg { width: 17px; height: 17px; }
+
+
+/* the window has no frame of its own: what dims it has its same corners */
+body:not(.xl-android) :is(.xl-overlay, .xl-ctx-overlay, .xl-pick-overlay, .xl-lightbox) { border-radius: 10px 10px 14px 14px; }
+
+/* a finger leaves no hover behind: nothing stays lit where it was */
+body.xl-android .xl-todo:hover { background: none; }
+body.xl-android :is(.xl-habit-row, .xl-todo):hover .xl-del { opacity: 0; pointer-events: none; }
+
+/* the phone's tabs are plain lists: the bar on top already says which one, so no card and no
+   title around them. A tab made of more tiles keeps their titles, to tell them apart */
+body.xl-android { --side: 18px; }
+body.xl-android .xl-grid:not(.is-edit) { padding: 0; gap: 0; }
+body.xl-android .xl-grid:not(.is-edit) > .xl-tile { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+body.xl-android .xl-grid:not(.is-edit) .xl-tile-body { padding: 14px var(--side) calc(18px + var(--xl-safe-bottom)); scrollbar-width: none; }
+body.xl-android .xl-grid:not(.is-edit) .xl-tile-body::-webkit-scrollbar { display: none; }
+body.xl-android .xl-grid:not(.is-edit) > .xl-tile:only-child .xl-section-title { display: none; }
+body.xl-android .xl-todo-scroll { padding-right: 0; }
+/* boxes under the row's first key, dates flush with the "+" */
+body.xl-android .xl-todo { padding-left: calc(2px + var(--level, 0) * var(--nest)); padding-right: 2px; }
+body.xl-android .xl-branch { left: calc(2px + var(--at) * var(--nest) + var(--box) / 2 - 0.5px); }
+body.xl-android .xl-group-pinned { margin: 0 -8px 14px; padding: 3px 8px 6px; border-radius: 14px; }
+body.xl-android .xl-group-pinned .xl-group-title { padding-left: 2px; padding-right: 0; }
+body.xl-android .xl-todo .xl-del { display: none; }
+body.xl-android .xl-badpanel-full .xl-badpanel-grid { padding: 14px var(--side) calc(18px + var(--xl-safe-bottom)); scrollbar-width: none; }
+body.xl-android .xl-badpanel-full .xl-badpanel-empty { padding: 20px var(--side); }
+.xl-badpanel-manage {
+	flex: none;
+	min-height: 48px;
+	border: 1px dashed var(--xl-border);
+	border-radius: 14px;
+	background: none;
+	color: var(--xl-muted);
+	font: inherit;
+	font-size: 14px;
+}
+/* the Sync key doesn't lie on the last rows */
+body.xl-android.xl-away :is(.xl-tile-body, .xl-badpanel-grid) { padding-bottom: calc(84px + var(--xl-safe-bottom)) !important; }
+
+/* the cards start right at the window's top edge: the bar comes over them, so they can be put as
+   high on the desktop as anything else */
+body:not(.xl-android) .xl-ov { padding-top: 4px; }
+body:not(.xl-android) .xl-grid:not(.is-edit) { padding-top: 4px; }
+
+/* the settings in their own window (settings.html) */
+body.xl-setwin { background: var(--xl-bg2); }
+.xl-setwin #app { height: 100vh; display: flex; flex-direction: column; }
+.xl-setwin-head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	padding: 8px 8px 8px 18px;
+	border-bottom: 1px solid var(--xl-border);
+	cursor: default;
+}
+.xl-setwin-title { flex: 1; font-family: var(--xl-serif); font-size: 15px; line-height: 28px; }
+.xl-setwin .xl-settings {
+	flex: 1;
+	min-height: 0;
+	width: auto;
+	max-height: none;
+	border: 0;
+	border-radius: 0;
+	animation: none;
+}
+
+/* a habit's reminders: the times it has, over the one to add (pickers.ts) */
+.xl-rempop { width: 226px; }
+.xl-rempop-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 8px; }
+.xl-rempop-title { font-weight: 600; }
+.xl-rempop-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--xl-muted); font-size: 0.9em; }
+.xl-rempop-chips { min-height: 24px; margin: 0 4px 10px; }
+.xl-rempop-none { color: var(--xl-muted); font-size: 11px; }
+.xl-rempop .xl-timepop-cols { justify-content: center; }
+.xl-timepop-col { scrollbar-width: none; }
+.xl-timepop-col::-webkit-scrollbar { display: none; }
+.xl-rempop .xl-pickpop-foot-btn { white-space: nowrap; }
+.xl-rempop .xl-pickpop-foot-btn.is-primary { flex: 1.5; }
+.xl-rempop .xl-pickpop-foot-btn:disabled { opacity: 0.45; cursor: default; }
+body.xl-android .xl-rempop { width: 272px; }
+body.xl-android .xl-rempop-head { font-size: 16px; padding: 6px 6px 12px; }
+body.xl-android .xl-rempop-none { font-size: 14px; }
+body.xl-android .xl-rem-chips { gap: 8px; }
+body.xl-android .xl-rem-chip { height: 40px; padding-left: 14px; border-radius: 10px; font-size: 15px; }
+body.xl-android .xl-rem-chip-x { width: 38px; font-size: 19px; }
+body.xl-android .xl-rem-addbtn { width: 40px; height: 40px; border-radius: 10px; font-size: 20px; }
+.xl-category-icon { width: 16px; justify-content: center; }
+body.xl-android .xl-category-icon { width: 20px; }
+/* the new habit's field is the new task's */
+.xl-add > .xl-add-text { background: transparent; }
+
+/* ---------- habits: the day they are ticked on ---------- */
+.xl-section-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; border-bottom: 1px solid var(--xl-border); }
+.xl-section-head > .xl-section-title { flex: 1; min-width: 0; margin: 0; border: none; }
+/* the view is pinned: ✎ and ⚙ in the heading, as quiet as the arrows of the day */
+.xl-head-keys { display: inline-flex; flex: none; gap: 2px; height: 18px; margin-bottom: 3px; }
+.xl-head-keys .xl-icon-btn { width: 22px; height: 18px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--xl-muted); font-size: 13px; line-height: 1; }
+.xl-head-keys .xl-icon-btn:hover { color: var(--xl-text); background: var(--xl-surface); }
+.xl-tab-lock { flex: none; margin-right: 4px; }
+.xl-day { display: inline-flex; align-items: center; flex: none; height: 18px; margin-bottom: 3px; border-radius: 6px; transition: background .2s var(--xl-ease); }
+.xl-day-key,
+.xl-day-name { display: inline-flex; align-items: center; justify-content: center; height: 100%; padding: 0; border: none; background: none; color: var(--xl-muted); cursor: pointer; }
+.xl-day-key { width: 20px; border-radius: 6px; transition: color .15s, background .15s, opacity .15s; }
+.xl-day-key:hover:not(:disabled) { color: var(--xl-text); background: var(--xl-surface); }
+.xl-day-key:disabled { opacity: .3; cursor: default; }
+.xl-day-name { min-width: 62px; padding: 0 2px; font-family: var(--xl-mono); font-size: 11px; white-space: nowrap; overflow: hidden; }
+.xl-day-name:disabled { cursor: default; }
+/* away from today it is lit, so a tick never lands on another day unnoticed */
+.xl-day.is-past { background: var(--xl-accent); }
+.xl-day.is-past :is(.xl-day-key, .xl-day-name) { color: var(--xl-text); }
+.xl-day.is-past .xl-day-key:hover { background: color-mix(in srgb, var(--xl-text) 14%, transparent); }
+.xl-day-back { animation: xl-day-in .26s var(--xl-ease) both; --from: -14px; }
+.xl-day-on { animation: xl-day-in .26s var(--xl-ease) both; --from: 14px; }
+@keyframes xl-day-in { from { opacity: 0; transform: translateX(var(--from)); } }
+.xl-heatmap-grid .xl-cell:not(.is-future) { cursor: pointer; }
+/* while another day is shown, today keeps a faint ring: the way back, in days */
+.xl-dot.is-now,
+.xl-cell.is-now { outline: 1px solid color-mix(in srgb, var(--xl-muted) 75%, transparent); outline-offset: 1px; }
+.xl-dot.is-now { margin: 0 2.5px; }
+.xl-heatmap-grid .xl-cell:not(.is-future):hover { box-shadow: 0 0 0 1.5px var(--xl-muted); }
+/* phone: a row of its own under the tabs, as wide as the list */
+body.xl-android .xl-section-head { margin-bottom: 11px; padding-bottom: 5px; }
+body.xl-android .xl-day { height: 38px; margin: 0; border-radius: 10px; }
+body.xl-android .xl-day-key { width: 44px; border-radius: 10px; }
+body.xl-android .xl-day-key svg { width: 19px; height: 19px; }
+body.xl-android .xl-day-name { min-width: 96px; font-size: 14px; }
+body.xl-android .xl-grid:not(.is-edit) > .xl-tile:only-child .xl-section-head { margin: -4px 0 8px; padding: 0; border: none; }
+body.xl-android .xl-grid:not(.is-edit) > .xl-tile:only-child .xl-day { flex: 1; }
+body.xl-android .xl-grid:not(.is-edit) > .xl-tile:only-child .xl-day-name { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .xl-day-back, .xl-day-on { animation: none; } }
+
+/* a slider: the part behind the knob filled, the rest as dark as any other field */
+.xl-set-row input[type="range"] {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 128px;
+	height: 16px;
+	margin: 0;
+	background: linear-gradient(to right, var(--xl-accent) var(--at, 0%), var(--xl-surface) 0) center / 100% 4px no-repeat;
+	border-radius: 99px;
+	cursor: pointer;
+}
+.xl-set-row input[type="range"]::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--xl-text);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+body.xl-android .xl-set-row input[type="range"] { width: 150px; height: 26px; }
+body.xl-android .xl-set-row input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; }
+
+/* phone: the row spacing, set while looking at the rows (fitRows) */
+.xl-fit {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 45;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 18px 20px calc(16px + var(--xl-safe-bottom, 0px));
+	background: var(--xl-bg2);
+	border-top: 1px solid var(--xl-border);
+	border-radius: 22px 22px 0 0;
+	animation: xl-sheet-in 0.34s var(--xl-ease) both;
+}
+.xl-fit.is-leaving { animation: xl-sheet-out 0.2s ease-in both; }
+.xl-fit .xl-set-label { font-size: 14px; }
+.xl-fit-keys { display: flex; justify-content: flex-end; gap: 10px; }
+.xl-fit-done { background: var(--xl-accent); border-color: var(--xl-accent); }
+body:has(.xl-fit) .xl-synckey { opacity: 0; pointer-events: none; }
+/* the last rows can be scrolled clear of it */
+body.xl-android:has(.xl-fit) .xl-tile-body { padding-bottom: 240px !important; }
+.xl-fit-keys .xl-set-btn:not(.xl-fit-done) { background: var(--xl-surface); border: 1px solid var(--xl-border); }

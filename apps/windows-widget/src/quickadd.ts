@@ -1,9 +1,9 @@
 // TickTick-style quick add: parse a natural-language task line into text + due
 // date + time + priority, AND report the matched spans so the UI can highlight
 // them. Bilingual (EN/IT). Self-contained (no imports) so it can be unit-tested
-// with `node --experimental-strip-types`.
+// with `node --experimental-strip-types`. Twin of the phone's data/QuickAdd.kt: change both.
 
-export type PrioKey = "highest" | "high" | "medium" | "low" | "lowest";
+export type PrioKey = "highest" | "high" | "low" | "lowest";
 export type SpanKind = "date" | "time" | "priority";
 
 export interface Span {
@@ -55,7 +55,6 @@ const MONTHS: Record<string, number> = {
 const PRIO_WORDS: Record<string, PrioKey> = {
 	highest: "highest", massima: "highest", urgent: "highest", urgente: "highest",
 	high: "high", alta: "high",
-	medium: "medium", media: "medium", med: "medium",
 	low: "low", bassa: "low",
 	lowest: "lowest", minima: "lowest",
 };
@@ -70,6 +69,11 @@ const to24 = (h: number, ap?: string) => {
 	if (pm && h < 12) return h + 12;
 	if (!pm && h === 12) return 0;
 	return h;
+};
+/** a day without its year is the next one to come */
+const nextDay = (today: Date, mo: number, d: number) => {
+	const iso = `${today.getFullYear()}-${pad(mo)}-${pad(d)}`;
+	return iso < isoOf(today) ? `${today.getFullYear() + 1}${iso.slice(4)}` : iso;
 };
 const nextWeekday = (base: Date, target: number, forceNext: boolean) => {
 	let delta = (target - base.getDay() + 7) % 7;
@@ -98,9 +102,9 @@ const MATCHERS: Matcher[] = [
 	// priority
 	{
 		kind: "priority",
-		re: /(?<=^|\s)(!{1,3})(?=\s|$)/,
+		re: /(?<=^|\s)(!{2,3})(?=\s|$)/,
 		apply: (m, st) => {
-			st.priority = m[1].length >= 3 ? "highest" : m[1].length === 2 ? "high" : "medium";
+			st.priority = m[1].length === 3 ? "highest" : "high";
 			return true;
 		},
 	},
@@ -194,10 +198,9 @@ const MATCHERS: Matcher[] = [
 		re: /(?<=^|\s)(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?=\s|$)/,
 		apply: (m, st) => {
 			const d = +m[1], mo = +m[2];
-			let y = m[3] ? +m[3] : st.today.getFullYear();
-			if (y < 100) y += 2000;
 			if (d < 1 || d > 31 || mo < 1 || mo > 12) return false;
-			st.due = `${y}-${pad(mo)}-${pad(d)}`;
+			if (!m[3]) st.due = nextDay(st.today, mo, d);
+			else st.due = `${+m[3] < 100 ? 2000 + +m[3] : +m[3]}-${pad(mo)}-${pad(d)}`;
 			return true;
 		},
 	},
@@ -207,7 +210,7 @@ const MATCHERS: Matcher[] = [
 		apply: (m, st) => {
 			const d = +m[1];
 			if (d < 1 || d > 31) return false;
-			st.due = `${st.today.getFullYear()}-${pad(MONTHS[m[2].toLowerCase()])}-${pad(d)}`;
+			st.due = nextDay(st.today, MONTHS[m[2].toLowerCase()], d);
 			return true;
 		},
 	},
@@ -217,7 +220,7 @@ const MATCHERS: Matcher[] = [
 		apply: (m, st) => {
 			const d = +m[2];
 			if (d < 1 || d > 31) return false;
-			st.due = `${st.today.getFullYear()}-${pad(MONTHS[m[1].toLowerCase()])}-${pad(d)}`;
+			st.due = nextDay(st.today, MONTHS[m[1].toLowerCase()], d);
 			return true;
 		},
 	},

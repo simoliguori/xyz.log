@@ -6,12 +6,15 @@ import android.content.res.AssetManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,11 +22,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import dev.simol.xyzlog.data.Prefs
+import dev.simol.xyzlog.data.TrackerStore
+import dev.simol.xyzlog.link.LinkService
 import dev.simol.xyzlog.notify.NotificationScheduler
 import dev.simol.xyzlog.notify.Notifications
 import dev.simol.xyzlog.web.WebBridge
 import dev.simol.xyzlog.web.WebBridgeHost
 import dev.simol.xyzlog.widget.RefreshWorker
+import dev.simol.xyzlog.widget.WidgetSound
 import dev.simol.xyzlog.widget.Widgets
 import java.io.IOException
 
@@ -37,7 +43,8 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
     private lateinit var webView: WebView
     private lateinit var bridge: WebBridge
     private lateinit var folderPicker: ActivityResultLauncher<Uri?>
-    private var ready = false
+    /** the page's file field waiting for what is being picked */
+    private var picking: ValueCallback<Array<Uri>>? = null
 
     // system-bar insets (dp) pushed into the web UI as CSS vars; Android WebView
     // doesn't populate CSS env(safe-area-*), so we drive the safe areas ourselves
@@ -45,6 +52,8 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
     private var safeBottom = 0
     private var safeLeft = 0
     private var safeRight = 0
+    /** height of the keyboard: the page shrinks to stay above it */
+    private var keyboard = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,10 +75,16 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
                     treeUri = uri.toString()
                     folderResolved = false
                 }
+                TrackerStore.reset(this)
                 bridge.resolveFolderPick(uri.toString())
             } else {
                 bridge.resolveFolderPick(null)
             }
+        }
+
+        val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            picking?.onReceiveValue(uris.toTypedArray())
+            picking = null
         }
 
         val notifPermission =
@@ -119,6 +134,16 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
             }
         }
 
+        // without this the page's file fields (an import, attachments) do nothing
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                picking?.onReceiveValue(null)
+                picking = done
+                // every kind of file: phones disagree on what a .csv is
+                return runCatching { filePicker.launch(arrayOf("*/*")) }.onFailure { picking = null }.isSuccess
+            }
+        }
+
         bridge = WebBridge(this, webView, this)
         webView.addJavascriptInterface(bridge, "XyzAndroid")
 
@@ -134,20 +159,41 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val d = resources.displayMetrics.density
             safeTop = (bars.top / d).toInt()
-            safeBottom = (bars.bottom / d).toInt()
+            keyboard = (insets.getInsets(WindowInsetsCompat.Type.ime()).bottom / d).toInt()
+            safeBottom = if (keyboard > 0) 0 else (bars.bottom / d).toInt()
             safeLeft = (bars.left / d).toInt()
             safeRight = (bars.right / d).toInt()
             applySafeInsets()
             insets
         }
 
+        // back closes what is open on top, as in the widgets' sheets, and only then leaves
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() =
+                webView.evaluateJavascript("!!window.__xyzBack&&window.__xyzBack()") { if (it != "true") moveTaskToBack(true) }
+        })
+
+        openOn(intent)
         webView.loadUrl("https://$DOMAIN/index.html")
-        ready = true
+        TrackerStore.addListener(onVaultChange)
+        LinkService.onStatus = { emit("link-status") }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
         NotificationScheduler.scheduleNext(this)
+    }
+
+    /** xyzlog://app/tasks, xyzlog://app/habits: from the widget's empty space */
+    private fun openOn(intent: Intent) {
+        val page = intent.data?.takeIf { it.host == "app" }?.lastPathSegment ?: return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) bridge.openOn = page
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openOn(intent)
+        emit("open-page")
     }
 
     /** Push the current system-bar insets into the web UI as CSS variables. */
@@ -157,22 +203,37 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
             "document.documentElement.style.setProperty('--xl-safe-top','${safeTop}px');" +
                 "document.documentElement.style.setProperty('--xl-safe-bottom','${safeBottom}px');" +
                 "document.documentElement.style.setProperty('--xl-safe-left','${safeLeft}px');" +
-                "document.documentElement.style.setProperty('--xl-safe-right','${safeRight}px')"
+                "document.documentElement.style.setProperty('--xl-safe-right','${safeRight}px');" +
+                "document.documentElement.style.setProperty('--xl-ime','${keyboard}px');" +
+                "if($keyboard)setTimeout(()=>document.activeElement&&document.activeElement.scrollIntoView({block:'nearest'}),260)"
         webView.post { webView.evaluateJavascript(js, null) }
     }
 
     override fun onResume() {
         super.onResume()
+        WidgetSound.awake(true)
+        // the widget can change the order of the tasks
+        emit("config-changed")
+        LinkService.startIfEnabled(this)
+        // the vault may have changed while we were away; onVaultChange tells the page
         Widgets.refreshAll(this)
-        // re-read the vault in case Obsidian Sync changed it while we were away
-        if (ready) {
-            webView.post {
-                webView.evaluateJavascript("window.__xyzEmit&&window.__xyzEmit('files-changed')", null)
-            }
-        }
     }
 
+    override fun onPause() {
+        super.onPause()
+        WidgetSound.awake(false)
+    }
+
+    private fun emit(event: String) = webView.post {
+        webView.evaluateJavascript("window.__xyzEmit&&window.__xyzEmit('$event')", null)
+    }
+
+    /** The page's own saves come back here too: it compares and ignores them. */
+    private val onVaultChange: (Set<String>, TrackerStore.Origin) -> Unit = { _, _ -> emit("files-changed") }
+
     override fun onDestroy() {
+        TrackerStore.removeListener(onVaultChange)
+        LinkService.onStatus = null
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
@@ -184,10 +245,6 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
     }
 
     companion object {
-        // kept for the widgets' pending intents (opening the app on a given page)
-        const val EXTRA_HABIT_ID = "habitId"
-        const val EXTRA_TAB = "tab"
-
         private const val DOMAIN = "appassets.androidplatform.net"
         private const val BG = 0xFF151517.toInt() // matches the web UI's --xl-bg
     }

@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.simol.xyzlog.data.TrackerStore
 import dev.simol.xyzlog.notify.NotificationScheduler
 import java.util.concurrent.TimeUnit
 
@@ -16,7 +17,8 @@ import java.util.concurrent.TimeUnit
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        Widgets.refreshAll(applicationContext)
+        TrackerStore.reload(applicationContext)
+        Widgets.repaint(applicationContext)
         NotificationScheduler.scheduleNext(applicationContext)
         return Result.success()
     }

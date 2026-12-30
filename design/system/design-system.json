@@ -1,0 +1,87 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T19:16:27Z"
+ },
+ "title": "xyz.log",
+ "namespace": "XyzLog",
+ "libraries": [],
+ "sections": {},
+ "groups": [
+  "Logo",
+  "Bad-habits"
+ ],
+ "assetGroups": {
+  "Logo": {
+   "name": "Logo",
+   "tile": "l",
+   "order": [
+    "logo.svg",
+    "logo-lockup.svg",
+    "logo-animated.svg"
+   ],
+   "files": {
+    "logo.svg": {
+     "name": "logo.svg",
+     "blob": "8eb3444fa0279fe53e04d3caf4784a06",
+     "size": 2699,
+     "type": "image/svg+xml"
+    },
+    "logo-lockup.svg": {
+     "name": "logo-lockup.svg",
+     "blob": "cbcca0c92ff9de5a73066785ca3a1746",
+     "size": 2983,
+     "type": "image/svg+xml"
+    },
+    "logo-animated.svg": {
+     "name": "logo-animated.svg",
+     "blob": "fd2401b9431373dc24750fea263baaa6",
+     "size": 5548,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "Bad-habits": {
+   "name": "Bad habits",
+   "tile": "m",
+   "order": [
+    "sigaretta.svg",
+    "caffe.svg",
+    "pill.svg"
+   ],
+   "files": {
+    "sigaretta.svg": {
+     "name": "sigaretta.svg",
+     "blob": "cb221cefa9c207a25d293424d6d4f980",
+     "size": 2073,
+     "type": "image/svg+xml"
+    },
+    "caffe.svg": {
+     "name": "caffe.svg",
+     "blob": "c2dde7698f5eddd050e0be37a39ef3fc",
+     "size": 650,
+     "type": "image/svg+xml"
+    },
+    "pill.svg": {
+     "name": "pill.svg",
+     "blob": "7905a935b1ee401eee1f0fb088d76dc7",
+     "size": 971,
+     "type": "image/svg+xml"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "readme": "project/README.md",
+  "sections": []
+ },
+ "lastChange": {
+  "by": "Claude",
+  "at": "2026-12-30T19:16:27Z",
+  "via": "Claude Code",
+  "note": "Sottoattività con linee e cascata, descrizioni, righe che si chiudono, abitudini che tornano a zero, niente priorità media, ordine degli scaduti"
+ }
+}

@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // CI injects these from the release tag (VERSION_NAME) and run number
         // (VERSION_CODE); local builds fall back to the baseline below.
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 2
+        versionName = System.getenv("VERSION_NAME") ?: "0.2.0"
     }
 
     // Release signing is driven by env vars (set in CI from repo secrets). When
@@ -36,8 +36,14 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (ksPath != null) signingConfig = signingConfigs.getByName("release")
+            // no keystore: the key of the computer it is built on, the same as its debug builds
+            signingConfig = signingConfigs.getByName(if (ksPath != null) "release" else "debug")
         }
+    }
+
+    // fonts that may not be given to others stay out of the app
+    androidResources {
+        ignoreAssetsPatterns.add("!*.otf")
     }
 
     compileOptions {
@@ -65,7 +71,12 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    // widget lists sent with the update itself, no list service to rebind
+    implementation("androidx.core:core-remoteviews:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // hosts the shared web UI full-screen (WebViewAssetLoader serves it over https)
     implementation("androidx.webkit:webkit:1.11.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

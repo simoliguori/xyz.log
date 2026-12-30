@@ -1,0 +1,20 @@
+[
+ {"name":"identical","base":"a\nb\n","a":"a\nb\n","b":"a\nb\n","out":"a\nb\n"},
+ {"name":"only b changed","base":"a\n","a":"a\n","b":"a\nx\n","out":"a\nx\n"},
+ {"name":"only a changed","base":"a\n","a":"a\nx\n","b":"a\n","out":"a\nx\n"},
+ {"name":"both append to the log","base":"# H\n\n- [x] 2026-12-29 musica\n","a":"# H\n\n- [x] 2026-12-29 musica\n- [x] 2026-12-30 coding\n","b":"# H\n\n- [x] 2026-12-29 musica\n- [x] 2026-12-30 08:10 coffee\n","out":"# H\n\n- [x] 2026-12-29 musica\n- [x] 2026-12-30 coding\n- [x] 2026-12-30 08:10 coffee\n"},
+ {"name":"same edit through two channels is not doubled","base":"# H\n","a":"# H\n- [x] 2026-12-30 coding\n","b":"# H\n- [x] 2026-12-30 coding\n- [x] 2026-12-30 musica\n","out":"# H\n- [x] 2026-12-30 coding\n- [x] 2026-12-30 musica\n"},
+ {"name":"two identical taps on one side survive","base":"# H\n","a":"# H\n- [x] 2026-12-30 denti\n- [x] 2026-12-30 denti\n","b":"# H\n- [x] 2026-12-30 musica\n","out":"# H\n- [x] 2026-12-30 denti\n- [x] 2026-12-30 denti\n- [x] 2026-12-30 musica\n"},
+ {"name":"delete on one side, append on the other","base":"# H\n- [x] 2026-12-30 a\n- [x] 2026-12-30 b\n","a":"# H\n- [x] 2026-12-30 b\n","b":"# H\n- [x] 2026-12-30 a\n- [x] 2026-12-30 b\n- [x] 2026-12-30 c\n","out":"# H\n- [x] 2026-12-30 b\n- [x] 2026-12-30 c\n"},
+ {"name":"completed here, re-dated there: done wins","base":"- [ ] call\n- [ ] mail\n","a":"- [x] call ✅ 2026-12-30\n- [ ] mail\n","b":"- [ ] call 📅 2026-12-31\n- [ ] mail\n","out":"- [x] call ✅ 2026-12-30\n- [ ] mail\n"},
+ {"name":"adjacent tasks edited on both sides","base":"- [ ] one\n- [ ] two\n","a":"- [x] one ✅ 2026-12-30\n- [ ] two\n","b":"- [ ] one\n- [x] two ✅ 2026-12-30\n","out":"- [x] one ✅ 2026-12-30\n- [x] two ✅ 2026-12-30\n"},
+ {"name":"wide edit against a single one","base":"- [ ] one\n- [ ] two\n","a":"- [x] one ✅ 2026-12-30\n- [ ] two 🔼\n","b":"- [ ] one\n- [x] two ✅ 2026-12-30\n","out":"- [x] one ✅ 2026-12-30\n- [x] two ✅ 2026-12-30\n"},
+ {"name":"renamed on both sides keeps both","base":"- [ ] one\n","a":"- [ ] uno\n","b":"- [ ] eins\n","out":"- [ ] uno\n- [ ] eins\n"},
+ {"name":"deleted here, edited there: the edit survives","base":"- [ ] one\n- [ ] two\n","a":"- [ ] two\n","b":"- [ ] one 📅 2026-12-31\n- [ ] two\n","out":"- [ ] one 📅 2026-12-31\n- [ ] two\n"},
+ {"name":"habits added on both sides keep their fields","base":"---\nhabits:\n  - id: a\n    name: a\n---\n","a":"---\nhabits:\n  - id: a\n    name: a\n  - id: b\n    name: b\n    icon: x\n---\n","b":"---\nhabits:\n  - id: a\n    name: a\n  - id: c\n    name: c\n    icon: x\n---\n","out":"---\nhabits:\n  - id: a\n    name: a\n  - id: b\n    name: b\n    icon: x\n  - id: c\n    name: c\n    icon: x\n---\n"},
+ {"name":"same habit field on both sides: one value left","base":"  - id: a\n    goal: 1\n","a":"  - id: a\n    goal: 2\n","b":"  - id: a\n    goal: 3\n","out":"  - id: a\n    goal: 3\n"},
+ {"name":"line endings follow a","base":"a\r\nb\r\n","a":"a\r\nb\r\nx\r\n","b":"a\nb\ny\n","out":"a\r\nb\r\nx\r\ny\r\n"},
+ {"name":"no base: union","base":null,"a":"# T\n- [ ] one\n- [ ] two\n","b":"# T\n- [ ] one\n- [ ] three\n","out":"# T\n- [ ] one\n- [ ] two\n- [ ] three\n"},
+ {"name":"no base: done wins","base":null,"a":"# T\n- [ ] one\n","b":"# T\n- [x] one ✅ 2026-12-30\n","out":"# T\n- [x] one ✅ 2026-12-30\n"},
+ {"name":"descriptions stay with their task","base":"- [ ] one\n","a":"- [ ] one\n- [ ] two\n\tnote\n","b":"- [ ] one\n- [ ] three\n\tnote\n","out":"- [ ] one\n- [ ] two\n\tnote\n- [ ] three\n\tnote\n"}
+]

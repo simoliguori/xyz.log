@@ -1,0 +1,14 @@
+<!-- @dsCard group="Controlli" height=150 subtitle="Clicca: spunta, anello, scintille, luce, suono" -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{padding:22px 26px;display:grid;gap:14px;justify-items:start}
+.line{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+.big{zoom:2.6}
+label{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+</style></head><body>
+<div class="line"><div class="big"><button class="xl-check" id="a" aria-label="Da fare"></button></div><div class="big"><button class="xl-check is-done" id="b" aria-label="Fatta"></button></div>
+<label><button class="xl-check" aria-label="Da fare"></button>16px, bordo 1,5px, raggio 5px</label></div>
+<div class="line" style="color:var(--muted)">Clicca una casella. Togliere la spunta non festeggia: suona solo al contrario.</div>
+<script>
+XyzLog.installPress();
+document.querySelectorAll(".xl-check").forEach(c=>c.onclick=()=>{const on=c.classList.toggle("is-done");c.classList.remove("xl-checking");c.setAttribute("aria-label",on?"Fatta":"Da fare");XyzLog.playTone(on?"complete":"uncomplete");if(on)XyzLog.celebrate(c)});
+</script></body></html>

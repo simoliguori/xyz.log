@@ -1,28 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Bad-habits widget. Like the desktop Overview dock, the chips float directly on
-     the wallpaper as standalone micro-chip buttons — no card backdrop behind them. -->
+<!-- Bad-habits widget: one tile per habit. The provider fills `grid` with rows of tiles that
+     share the space, or `list` when they are too many for it. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@android:color/transparent"
-    android:padding="4dp">
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/grid"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:baselineAligned="false"
+        android:orientation="vertical" />
 
     <ListView
-        android:id="@+id/bad_list"
+        android:id="@+id/list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:paddingTop="2dp"
         android:divider="@null"
-        android:dividerHeight="0dp" />
+        android:dividerHeight="0dp"
+        android:fadingEdgeLength="16dp"
+        android:listSelector="@android:color/transparent"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none"
+        android:visibility="gone" />
 
     <TextView
-        android:id="@+id/empty"
+        android:id="@+id/message"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@drawable/widget_card"
         android:gravity="center"
-        android:text="No bad habits yet"
-        android:textColor="@color/th_muted"
-        android:textSize="13sp" />
+        android:padding="16dp"
+        android:shadowColor="#73000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#9a9aa0"
+        android:textSize="13sp"
+        android:visibility="gone" />
 </FrameLayout>

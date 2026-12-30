@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ...while what is in it stays where it is, and fades. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:fillAfter="true" android:interpolator="@interpolator/ease" android:shareInterpolator="true">
+    <translate android:duration="460" android:fromYDelta="0" android:toYDelta="100%" />
+    <alpha android:duration="400" android:fromAlpha="1" android:toAlpha="0" />
+</set>

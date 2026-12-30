@@ -1,0 +1,16 @@
+<!-- @dsCard group="Bad habit" height=230 subtitle="Clicca per indulgere, − per tornare indietro" -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{padding:24px 26px;display:grid;gap:20px}.r{display:flex;gap:16px;flex-wrap:wrap}.big{gap:44px;align-items:center;padding:6px 14px}
+.xl-bad-cell{box-shadow:var(--chip)}.step{width:22px;height:22px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:var(--text);font:14px/1 var(--font-body);cursor:pointer;padding:0}
+.big button{all:unset;cursor:pointer}.big button:focus-visible{outline:2px solid var(--accent-bright);outline-offset:8px;border-radius:8px}
+</style></head><body><div class="r big" id="b"></div><div class="r" id="r"></div>
+<script>
+const H=[{id:"cig",n:"Sigarette",c:4,max:5,t:"0:54:21"},{id:"coffee",n:"Caffè",c:2,max:9,t:"0:35:21"},{id:"pill",n:"Pillola",c:0,max:3,t:""}];
+XyzLog.installPress();
+function add(h,d){if(h.c+d<0)return;h.c+=d;XyzLog.playTone(d>0?"bad":"badUndo");XyzLog.playMotion(h.id,d);XyzLog.playMotion("B"+h.id,d);draw()}
+function draw(){r.innerHTML="";b.innerHTML="";for(const h of H){const over=h.c>=h.max,e=document.createElement("div");e.className="xl-bad-cell"+(over?" is-over":"");
+e.innerHTML=`<span class="xl-bad-ico is-motion${over?" is-over":""}"></span><div class="xl-bad-meta"><span class="xl-bad-name">${h.n}</span><span class="xl-bad-timer">${h.t}</span></div><button class="step" aria-label="Togli uno">−</button><button class="step" aria-label="Aggiungi uno">+</button><span class="xl-bad-count">${h.c}${over?" / "+h.max:""}</span>`;
+e.firstChild.append(XyzLog.motionIcon(h.id,h.id,h.c,26));const[m,p]=e.querySelectorAll(".step");m.onclick=v=>{v.stopPropagation();add(h,-1)};p.onclick=v=>{v.stopPropagation();add(h,1)};e.onclick=()=>add(h,1);r.append(e);
+const k=document.createElement("button");k.setAttribute("aria-label",h.n);k.append(XyzLog.motionIcon("B"+h.id,h.id,h.c,84));k.onclick=()=>add(h,1);b.append(k)}}
+draw();
+</script></body></html>

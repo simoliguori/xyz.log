@@ -5,4 +5,18 @@
         <item name="android:statusBarColor">@color/th_bg</item>
         <item name="android:navigationBarColor">@color/th_bg</item>
     </style>
+
+    <!-- Sheets opened from the widgets: the home screen stays visible behind them -->
+    <style name="Theme.Xyzlog.Sheet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
+    </style>
+
+    <style name="Theme.Xyzlog.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#d9d9dd</item>
+    </style>
 </resources>

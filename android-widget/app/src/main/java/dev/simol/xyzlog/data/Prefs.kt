@@ -1,6 +1,7 @@
 package dev.simol.xyzlog.data
 
 import android.content.Context
+import org.json.JSONObject
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("xyzlog", Context.MODE_PRIVATE)
@@ -24,13 +25,47 @@ class Prefs(context: Context) {
 
     /** Widget background opacity, 0–100 (text always stays opaque) */
     var widgetAlpha: Int
-        get() = sp.getInt("widgetAlpha", 100)
+        get() = sp.getInt("widgetAlpha", 80)
         set(value) = sp.edit().putInt("widgetAlpha", value.coerceIn(0, 100)).apply()
 
-    /** Accent color (#RRGGBB); in the Obsidian plugin it follows the theme accent instead */
-    var accentHex: String
-        get() = sp.getString("accentHex", DEFAULT_ACCENT)!!
-        set(value) = sp.edit().putString("accentHex", value).apply()
+    /** Whether the home-screen widgets have a colour of their own ([widgetOwnAccent])
+        instead of the app's accent. */
+    var widgetAccentDiffers: Boolean
+        get() = sp.getBoolean("widgetAccentDiffers", false)
+        set(value) = sp.edit().putBoolean("widgetAccentDiffers", value).apply()
+
+    /** The widgets' own colour (#RRGGBB), or "" for the neutral look */
+    var widgetOwnAccent: String
+        get() = sp.getString("widgetOwnAccent", "")!!
+        set(value) = sp.edit().putString("widgetOwnAccent", value).apply()
+
+    /** The accent the app shows right now (#RRGGBB), or "" when it is neutral */
+    val appAccent: String
+        get() = runCatching { JSONObject(webConfig!!).optString("accentShown", "") }.getOrDefault("")
+
+    /** Whether the main widget has its bar; without it there is only a small + in the corner, and
+        its page, sorting and options are in the widget settings */
+    var widgetBar: Boolean
+        get() = sp.getBoolean("widgetBar", true)
+        set(value) = sp.edit().putBoolean("widgetBar", value).apply()
+
+    /** Row height of the widget lists: 0 compact, 1 normal, 2 roomy */
+    var widgetDensity: Int
+        get() = sp.getInt("widgetDensity", 1)
+        set(value) = sp.edit().putInt("widgetDensity", value.coerceIn(0, 2)).apply()
+
+    /** The room above and below each row, in dp, when it was set by hand; below 0: as [widgetDensity] says */
+    var widgetTaskGap: Float
+        get() = sp.getFloat("widgetTaskGap", -1f)
+        set(value) = sp.edit().putFloat("widgetTaskGap", value).apply()
+    var widgetHabitGap: Float
+        get() = sp.getFloat("widgetHabitGap", -1f)
+        set(value) = sp.edit().putFloat("widgetHabitGap", value).apply()
+
+    /** Date/category headings also in the Overview (the other pages always have them) */
+    var widgetHeadings: Boolean
+        get() = sp.getBoolean("widgetHeadings", false)
+        set(value) = sp.edit().putBoolean("widgetHeadings", value).apply()
 
     /** Reminder notifications enabled */
     var notificationsEnabled: Boolean
@@ -49,24 +84,25 @@ class Prefs(context: Context) {
         get() = sp.getString("webConfig", null)
         set(value) = sp.edit().putString("webConfig", value).apply()
 
-    /** Per-widget body mode for the main widget: "habits" or "tasks". */
-    fun widgetMode(widgetId: Int): String = sp.getString("wmode_$widgetId", "habits") ?: "habits"
-    fun setWidgetMode(widgetId: Int, mode: String) = sp.edit().putString("wmode_$widgetId", mode).apply()
+    /** Page a main widget is on: "overview", "tasks" or "habits". */
+    fun widgetPage(widgetId: Int): String = sp.getString("wpage_$widgetId", "overview")!!
+    fun setWidgetPage(widgetId: Int, page: String) = sp.edit().putString("wpage_$widgetId", page).apply()
+    /** Which way it came to that page: "l", "r" or "" (see MainWidget). It stays until the next change,
+        or the widget would be built anew just to say the same thing. */
+    fun widgetTurn(widgetId: Int): String = sp.getString("wturn_$widgetId", "")!!
+    fun setWidgetTurn(widgetId: Int, turn: String) = sp.edit().putString("wturn_$widgetId", turn).apply()
 
-    /** Last-read raw contents of the three tracker files, cached so the app (and
-        widgets) can show the previous state instantly while the slow SAF read runs
-        in the background. Null until the first successful read. */
-    var cacheHabits: String?
-        get() = sp.getString("cache_habits", null)
-        set(value) = sp.edit().putString("cache_habits", value).apply()
-    var cacheLog: String?
-        get() = sp.getString("cache_log", null)
-        set(value) = sp.edit().putString("cache_log", value).apply()
-    var cacheTodo: String?
-        get() = sp.getString("cache_todo", null)
-        set(value) = sp.edit().putString("cache_todo", value).apply()
+    /** The day chosen in the habits ("" = today) and until when it stays (see Widgets.shownDay). */
+    val widgetDay: String get() = sp.getString("wday", "")!!
+    val widgetDayUntil: Long get() = sp.getLong("wdayUntil", 0)
+    fun setWidgetDay(day: String, until: Long) = sp.edit().putString("wday", day).putLong("wdayUntil", until).apply()
 
-    companion object {
-        const val DEFAULT_ACCENT = "#44437A"
-    }
+    /** Direct PC link (see link/LinkService.kt) */
+    var linkEnabled: Boolean
+        get() = sp.getBoolean("linkEnabled", true)
+        set(value) = sp.edit().putBoolean("linkEnabled", value).apply()
+    /** name of the last PC that connected */
+    var linkPeer: String
+        get() = sp.getString("linkPeer", "")!!
+        set(value) = sp.edit().putString("linkPeer", value).apply()
 }

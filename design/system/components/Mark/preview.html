@@ -1,0 +1,119 @@
+<!-- @dsCard group="Marchio" height=300 subtitle="Si scrive in 1,22 s, poi vola accanto al nome" -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{padding:24px 26px;display:flex;gap:40px;align-items:center;flex-wrap:wrap}
+.stage{position:relative;width:250px;height:210px;display:grid;place-items:center;align-content:center;gap:12px;border:1px solid var(--border);border-radius:var(--r-card)}
+.stage>div:first-child svg{width:92px;height:92px;display:block}.stage .n{font:400 22px var(--font-head);letter-spacing:.02em}
+button{position:absolute;right:8px;bottom:8px;height:27px;width:30px;border-radius:6px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font:14px var(--font-glyph);cursor:pointer}
+.bars{display:grid;gap:10px}.bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r-card);width:300px;font:400 15px var(--font-head)}.bar svg{width:20px;height:20px}
+.bar b{margin-left:auto;font:400 12px var(--font-body);padding:5px 10px;border-radius:8px;color:var(--text)}
+p{margin:0;color:var(--muted);max-width:300px}
+</style></head><body><div class="stage"><div id="a"><svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 160 160" role="img" aria-label="xyz.log">
+  <title>xyz.log — animated mark</title>
+  <!--
+    Self-contained reproduction of the xyz.log mark "writing" animation.
+    The five vectors are revealed one straight line at a time, in order:
+      X (\ lower) -> Y (\ upper) -> Z top plate -> Z "/" -> Z bottom plate.
+    Each pen is a white stroke inside a PER-LAYER reveal mask, confined to its
+    own bar, so a line only ever uncovers its own piece (the "/" can never peek
+    through the centre while the "\" is still being drawn).
+    Timing / easing are identical to the WAAPI original:
+      delays 0 / 215 / 430 / 680 / 1010 ms, durs 175 / 175 / 210 / 290 / 210 ms,
+      linear, fill:both. Plays ONCE and rests fully drawn.
+    See docs/brand/motion.md for the full spec (loop / replay variants included).
+  -->
+  <defs>
+    <style>
+      .pen { stroke-dasharray: 1; stroke-dashoffset: 1; }
+      .pen0 { animation: draw 175ms linear    0ms both; }
+      .pen1 { animation: draw 175ms linear  215ms both; }
+      .pen2 { animation: draw 210ms linear  430ms both; }
+      .pen3 { animation: draw 290ms linear  680ms both; }
+      .pen4 { animation: draw 210ms linear 1010ms both; }
+      @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+      @media (prefers-reduced-motion: reduce) {
+        .pen { stroke-dashoffset: 0; animation: none; }
+      }
+    </style>
+
+    <clipPath id="anbox"><rect x="48" y="48" width="144" height="144" rx="1.5"/></clipPath>
+
+    <clipPath id="anshape">
+      <polygon points="77.73,65 162.27,65 205.73,47 34.27,47"/>
+      <polygon points="34.27,193 205.73,193 162.27,175 77.73,175"/>
+      <polygon points="162.27,65 34.27,193 77.73,175 205.73,47"/>
+      <polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65"/>
+      <polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64"/>
+    </clipPath>
+
+    <linearGradient id="ansheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0.07"/>
+      <stop offset="0.62" stop-color="#000000" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.44"/>
+    </linearGradient>
+    <linearGradient id="anbslash" gradientUnits="userSpaceOnUse" x1="56" y1="56" x2="184" y2="184">
+      <stop offset="0" stop-color="#a0a3d7"/><stop offset="1" stop-color="#5e639e"/>
+    </linearGradient>
+    <linearGradient id="andiag" gradientUnits="userSpaceOnUse" x1="184" y1="56" x2="56" y2="184">
+      <stop offset="0" stop-color="#767ebf"/><stop offset="0.5" stop-color="#6e76b9"/><stop offset="1" stop-color="#626aae"/>
+    </linearGradient>
+
+    <filter id="androp" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.33"/></filter>
+
+    <!-- per-bar clips: each pen is confined to its own vector -->
+    <clipPath id="anbar0"><polygon points="77.73,65 162.27,65 205.73,47 34.27,47"/></clipPath>
+    <clipPath id="anbar1"><polygon points="34.27,193 205.73,193 162.27,175 77.73,175"/></clipPath>
+    <clipPath id="anbar2"><polygon points="162.27,65 34.27,193 77.73,175 205.73,47"/></clipPath>
+    <clipPath id="anbar3"><polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65"/></clipPath>
+    <clipPath id="anbar4"><polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64"/></clipPath>
+
+    <!-- per-layer sheen clips -->
+    <clipPath id="anclPlate"><polygon points="77.73,65 162.27,65 205.73,47 34.27,47"/><polygon points="34.27,193 205.73,193 162.27,175 77.73,175"/></clipPath>
+    <clipPath id="anclBack"><polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65"/><polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64"/></clipPath>
+
+    <!-- ONE reveal mask PER LAYER (pen positions, not bar indices) -->
+    <mask id="anmPlate" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+      <g clip-path="url(#anbar0)"><path class="pen pen2" pathLength="1" d="M34 56 L206 56" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g clip-path="url(#anbar1)"><path class="pen pen4" pathLength="1" d="M34 184 L206 184" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </mask>
+    <mask id="anmBack" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+      <g clip-path="url(#anbar4)"><path class="pen pen0" pathLength="1" d="M199.56 199.56 L120 120" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g clip-path="url(#anbar3)"><path class="pen pen1" pathLength="1" d="M120 120 L40.44 40.44" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </mask>
+    <mask id="anmSlash" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+      <g clip-path="url(#anbar2)"><path class="pen pen3" pathLength="1" d="M199.56 40.44 L40.44 199.56" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></g>
+    </mask>
+  </defs>
+
+  <g clip-path="url(#anbox)">
+    <g clip-path="url(#anshape)">
+      <!-- plates (Z top + bottom) -->
+      <g mask="url(#anmPlate)">
+        <g filter="url(#androp)">
+          <polygon points="77.73,65 162.27,65 205.73,47 34.27,47" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round"/>
+          <polygon points="34.27,193 205.73,193 162.27,175 77.73,175" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round"/>
+        </g>
+        <rect x="48" y="48" width="144" height="144" fill="url(#ansheen)" clip-path="url(#anclPlate)"/>
+      </g>
+      <!-- the "\" (Y+X) as one seamless hexagon -->
+      <g mask="url(#anmBack)">
+        <g filter="url(#androp)">
+          <polygon points="34.27,47 113.64,126.36 162.27,175 205.73,193 126.36,113.64 77.73,65" fill="url(#anbslash)" stroke="url(#anbslash)" stroke-width="2.5" stroke-linejoin="round"/>
+        </g>
+        <rect x="48" y="48" width="144" height="144" fill="url(#ansheen)" clip-path="url(#anclBack)"/>
+      </g>
+      <!-- the "/" on top -->
+      <g mask="url(#anmSlash)">
+        <g filter="url(#androp)">
+          <polygon points="162.27,65 34.27,193 77.73,175 205.73,47" fill="url(#andiag)" stroke="url(#andiag)" stroke-width="2.5" stroke-linejoin="round"/>
+        </g>
+        <rect x="48" y="48" width="144" height="144" fill="url(#ansheen)" clip-path="url(#anbar2)"/>
+      </g>
+    </g>
+  </g>
+</svg>
+</div><div class="n">xyz.log</div><button id="r" aria-label="Rivedi">&#xf04b;</button></div>
+<div class="bars" id="b"></div>
+<script>const S='<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 160 160" role="img" aria-label="xyz.log">\n  <title>xyz.log</title>\n  <defs>\n    <clipPath id="stbox"><rect x="48" y="48" width="144" height="144" rx="1.5"/></clipPath>\n    <clipPath id="stshape">\n      <polygon points="77.73,65 162.27,65 205.73,47 34.27,47"/>\n      <polygon points="34.27,193 205.73,193 162.27,175 77.73,175"/>\n      <polygon points="162.27,65 34.27,193 77.73,175 205.73,47"/>\n      <polygon points="34.27,47 113.64,126.36 126.36,113.64 77.73,65"/>\n      <polygon points="113.64,126.36 162.27,175 205.73,193 126.36,113.64"/>\n    </clipPath>\n    <linearGradient id="stsheen" x1="0" y1="0" x2="1" y2="1">\n      <stop offset="0" stop-color="#ffffff" stop-opacity="0.42"/>\n      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0.07"/>\n      <stop offset="0.62" stop-color="#000000" stop-opacity="0.06"/>\n      <stop offset="1" stop-color="#000000" stop-opacity="0.44"/>\n    </linearGradient>\n    <linearGradient id="stbslash" gradientUnits="userSpaceOnUse" x1="56" y1="56" x2="184" y2="184">\n      <stop offset="0" stop-color="#a0a3d7"/><stop offset="1" stop-color="#5e639e"/>\n    </linearGradient>\n    <linearGradient id="stdiag" gradientUnits="userSpaceOnUse" x1="184" y1="56" x2="56" y2="184">\n      <stop offset="0" stop-color="#767ebf"/><stop offset="0.5" stop-color="#6e76b9"/><stop offset="1" stop-color="#626aae"/>\n    </linearGradient>\n    <filter id="stdrop" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="0" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.33"/></filter>\n  </defs>\n  <g clip-path="url(#stbox)">\n    <g clip-path="url(#stshape)">\n      <g filter="url(#stdrop)">\n        <polygon points="77.73,65 162.27,65 205.73,47 34.27,47" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round"/>\n        <polygon points="34.27,193 205.73,193 162.27,175 77.73,175" fill="#6e76b9" stroke="#6e76b9" stroke-width="2.5" stroke-linejoin="round"/>\n      </g>\n      <g filter="url(#stdrop)">\n        <polygon points="34.27,47 113.64,126.36 162.27,175 205.73,193 126.36,113.64 77.73,65" fill="url(#stbslash)" stroke="url(#stbslash)" stroke-width="2.5" stroke-linejoin="round"/>\n      </g>\n      <g filter="url(#stdrop)">\n        <polygon points="162.27,65 34.27,193 77.73,175 205.73,47" fill="url(#stdiag)" stroke="url(#stdiag)" stroke-width="2.5" stroke-linejoin="round"/>\n      </g>\n    </g>\n    <rect x="48" y="48" width="144" height="144" fill="url(#stsheen)" clip-path="url(#stshape)"/>\n  </g>\n</svg>\n';
+b.innerHTML=["#5c5c62","#44437a","#5f9e8f"].map(c=>`<div class="bar">${S}xyz.log<b style="background:${c}">Tasks</b></div>`).join("")+"<p>L'accento cambia, il logo no.</p>";
+r.onclick=()=>{const h=a.innerHTML;a.innerHTML="";requestAnimationFrame(()=>a.innerHTML=h)}</script></body></html>

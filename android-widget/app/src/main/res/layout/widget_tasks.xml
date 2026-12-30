@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Main widget: tasks only. Only view classes
+     that RemoteViews accepts, so no plain View or Space. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/card"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_card" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingTop="4dp">
+
+        <include layout="@layout/part_bar" />
+
+        <!-- instead of the bar, when it is hidden: as much room above as beside; the "+" is in line with the first row -->
+        <TextView
+            android:id="@+id/no_bar"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/body"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <include layout="@layout/page_tasks" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <!-- all that is left of the bar when it is hidden (widget settings) -->
+    <ImageView
+        android:id="@+id/btn_add_small"
+        android:layout_width="56dp"
+        android:layout_height="42dp"
+        android:layout_gravity="top|right"
+        android:background="@drawable/press_corner"
+        android:contentDescription="Add"
+        android:paddingLeft="27dp"
+        android:paddingTop="13.5dp"
+        android:paddingRight="16dp"
+        android:paddingBottom="16.5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_add_small"
+        android:stateListAnimator="@animator/press_button"
+        android:transformPivotX="33.5dp"
+        android:transformPivotY="20dp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/message"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="36dp"
+        android:gravity="center"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="14dp"
+        android:shadowColor="#73000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#9a9aa0"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</FrameLayout>

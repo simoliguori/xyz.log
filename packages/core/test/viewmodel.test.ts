@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { parseTodoLine, parseTodos } from "../src/parser";
+import { addDays, parseTodoLine, parseTodos } from "../src/parser";
+import { branches } from "../src/outline";
 import {
 	groupTodos,
 	groupTodosBySource,
@@ -15,19 +16,18 @@ function todo(line: string): Todo {
 	return parseTodoLine(line, 0)!;
 }
 
-test("groupTodos puts future (and today's) events ABOVE missed ones", () => {
+test("groupTodos: missed tasks sit under today's, or in a group of their own on top", () => {
 	const todos = [
 		todo("- [ ] Overdue 📅 2026-10-10"),
 		todo("- [ ] Today 📅 2026-10-22"),
 		todo("- [ ] Tomorrow 📅 2026-10-23"),
 		todo("- [ ] No date"),
 	];
-	const groups = groupTodos(todos, today);
-	const order = groups.map((g) => g.id);
-	// today/next7 before overdue; nodate last
-	assert.deepEqual(order, ["today", "next7", "overdue", "nodate"]);
-	assert.ok(order.indexOf("overdue") > order.indexOf("next7"));
-	assert.ok(order.indexOf("overdue") > order.indexOf("today"));
+	const shape = (top: boolean) => groupTodos(todos, today, top ? "top" : "today").map((g) => [g.id, g.todos.map((t) => t.text)]);
+	assert.deepEqual(shape(false), [["today", ["Today", "Overdue"]], ["next7", ["Tomorrow"]], ["nodate", ["No date"]]]);
+	assert.deepEqual(shape(true), [["overdue", ["Overdue"]], ["today", ["Today"]], ["next7", ["Tomorrow"]], ["nodate", ["No date"]]]);
+	// nothing due today: the group is there for the missed ones
+	assert.deepEqual(groupTodos(todos.slice(0, 1), today).map((g) => g.id), ["today"]);
 });
 
 test("groupTodos sorts dated events by date and time", () => {
@@ -57,8 +57,8 @@ test("groupTodos: undated tasks go from newest to oldest", () => {
 
 test("collectReminders gathers habit and event reminders", () => {
 	const habit: Habit = {
-		id: "lamictal",
-		name: "Lamictal",
+		id: "vitamins",
+		name: "Vitamins",
 		emoji: "",
 		icon: "",
 		cadence: 1,
@@ -87,8 +87,8 @@ test("collectReminders gathers habit and event reminders", () => {
 
 test("buildHabitView computes doneToday with goal and the strip", () => {
 	const habit: Habit = {
-		id: "lamictal",
-		name: "Lamictal",
+		id: "vitamins",
+		name: "Vitamins",
 		emoji: "",
 		icon: "",
 		cadence: 1,
@@ -100,13 +100,24 @@ test("buildHabitView computes doneToday with goal and the strip", () => {
 		bad: false,
 		limit: 0,
 	};
-	const log: HabitLog = new Map([["lamictal", new Map([[today, 2]])]]);
-	const v = buildHabitView(habit, log, today, 7);
+	const log: HabitLog = new Map([["vitamins", new Map([[today, 2]])]]);
+	const v = buildHabitView(habit, log, today);
 	assert.equal(v.countToday, 2);
 	assert.equal(v.doneToday, true);
 	assert.equal(v.last.length, 7);
 	assert.equal(v.last[6].today, true);
 	assert.equal(v.last[6].done, true);
+
+	// an earlier day: what was done then, on a strip that stays on this week while it can
+	const past = buildHabitView(habit, log, today, addDays(today, -2));
+	assert.equal(past.countToday, 0);
+	assert.equal(past.doneToday, false);
+	assert.equal(past.streak, v.streak);
+	assert.equal(past.last[6].date, today);
+	assert.deepEqual(past.last.map((d) => d.today), [false, false, false, false, true, false, false]);
+	const old = buildHabitView(habit, log, today, addDays(today, -9));
+	assert.equal(old.last[6].date, addDays(today, -9));
+	assert.equal(old.last[6].today, true);
 });
 
 test("exported tasks get their own section, out of the date groups", () => {
@@ -114,7 +125,7 @@ test("exported tasks get their own section, out of the date groups", () => {
 		"# Todo\n\n- [ ] Loose 📅 2026-10-10\n\n## [[Notes/Trip]]\n\n- [ ] Book train 📅 2026-10-10\n- [ ] Pack\n\n## [[Shopping]]\n\n- [ ] Milk\n- [x] Bread"
 	);
 	const groups = groupTodos(todos, today);
-	assert.deepEqual(groups.map((g) => [g.id, g.todos.map((t) => t.text)]), [["overdue", ["Loose"]]]);
+	assert.deepEqual(groups.map((g) => [g.id, g.todos.map((t) => t.text)]), [["today", ["Loose"]]]);
 	const sources = groupTodosBySource(todos);
 	// latest export (end of file) on top; note order inside
 	assert.deepEqual(
@@ -124,4 +135,25 @@ test("exported tasks get their own section, out of the date groups", () => {
 			["Trip", "Notes/Trip", ["Book train", "Pack"]],
 		]
 	);
+});
+
+test("branches join subtasks to their task, and only to theirs", () => {
+	const all = parseTodos(["- [ ] a", "\t- [ ] b", "\t\t- [ ] c", "\t- [ ] d", "- [ ] e", "\t- [ ] f"].join("\n"));
+	const show = (list: typeof all) => branches(all, list).map((b) => `${b.level}${b.open.map((o) => (o ? "|" : ".")).join("")}${b.parent ? "+" : ""}`).join(" ");
+	assert.equal(show(all), "0+ 1|+ 2|. 1. 0+ 1.");
+	// f without e above it, c without b
+	assert.equal(show([all[0], all[2], all[5]]), "0+ 1. 0");
+});
+
+test("groupTodos: the ones missed last can come first", () => {
+	const todos = parseTodos(["- [ ] old 📅 2026-07-01", "- [ ] new 📅 2026-07-08", "- [ ] new too 📅 2026-07-08", "- [ ] now 📅 2026-07-09"].join("\n"));
+	const texts = (top: boolean) => groupTodos(todos, "2026-07-09", top ? "top" : "today", true).map((g) => g.todos.map((t) => t.text).join());
+	assert.deepEqual(texts(true), ["new too,new,old", "now"]);
+	assert.deepEqual(texts(false), ["now,new too,new,old"]);
+});
+
+test("groupTodos: today and what is coming can stand above the missed ones", () => {
+	const todos = parseTodos(["- [ ] old 📅 2026-07-01", "- [ ] whenever", "- [ ] far 📅 2026-09-01", "- [ ] soon 📅 2026-07-10", "- [ ] now 📅 2026-07-09"].join("\n"));
+	assert.deepEqual(groupTodos(todos, "2026-07-09", "last").map((g) => g.todos[0].text), ["now", "soon", "far", "old", "whenever"]);
+	assert.deepEqual(groupTodos(todos.slice(0, 1), "2026-07-09", "last").map((g) => g.id), ["overdue"]);
 });

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The card behind a widget. Same dark as the launcher's icon tiles; how much of the
+     wallpaper shows through is set on the ImageView that holds it. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#1a1a1b" />
+    <corners android:radius="26dp" />
+</shape>

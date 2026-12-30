@@ -4,7 +4,9 @@ import {
 	addSourceTasks,
 	appendLine,
 	extractNoteTasks,
+	isLogOf,
 	logLine,
+	orderPins,
 	parseCategories,
 	parseHabits,
 	parseLog,
@@ -21,9 +23,9 @@ import {
 	slugifyHabitId,
 	todayISO,
 	toggleLog,
-	toggleTodoLine,
 	updateTodoLine,
 } from "./parser";
+import { removeTodoBlock, setDescription, toggleTodoBlock } from "./outline";
 import { Category, Habit, HabitLog, Priority, Todo } from "./types";
 
 const HABITS_TEMPLATE = `---
@@ -44,7 +46,7 @@ const LOG_TEMPLATE = `# Habit history
 
 const TODO_TEMPLATE = `# Todo
 
-- [ ] My first task 🔼 📅 ${todayISO()}
+- [ ] My first task 📅 ${todayISO()}
 `;
 
 export interface TrackerData {
@@ -114,23 +116,30 @@ export class Store {
 
 	async toggleTodo(todo: Todo): Promise<void> {
 		await this.process(this.todoPath, (data) =>
-			replaceLine(data, todo.raw, (l) => toggleTodoLine(l, todayISO()))
+			toggleTodoBlock(data, todo.raw, todayISO())
 		);
 	}
 
 	/** Update a task's fields (text, priority, date, time). */
 	async updateTodo(
 		todo: Todo,
-		fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null }
+		fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null; pinned?: boolean; description?: string }
 	): Promise<void> {
-		await this.process(this.todoPath, (data) =>
-			replaceLine(data, todo.raw, () => updateTodoLine(todo, fields))
-		);
+		await this.process(this.todoPath, (data) => {
+			const text = fields.description;
+			const next = text === undefined || text === (todo.description ?? "") ? data : setDescription(data, todo.raw, text);
+			return replaceLine(next, todo.raw, () => updateTodoLine(todo, fields));
+		});
+	}
+
+	/** The pinned tasks as they were put in order, by their lines. */
+	async orderPins(lines: string[]): Promise<void> {
+		await this.process(this.todoPath, (data) => orderPins(data, lines));
 	}
 
 	async deleteTodo(todo: Todo): Promise<void> {
 		await this.process(this.todoPath, (data) =>
-			replaceLine(data, todo.raw, () => null)
+			removeTodoBlock(data, todo.raw)
 		);
 	}
 
@@ -144,12 +153,12 @@ export class Store {
 		);
 	}
 
-	/** Append a ready-made markdown block (e.g. a TickTick import) to Todo.md. */
-	async appendTodoMarkdown(markdown: string): Promise<void> {
+	/** Append a markdown block (a TickTick import), made from what Todo.md holds, to it. */
+	async appendTodoMarkdown(make: (existing: string) => string): Promise<void> {
 		await this.ensureFiles();
 		await this.process(this.todoPath, (data) => {
-			const trimmed = data.replace(/\s+$/, "");
-			return `${trimmed}\n${markdown.replace(/^\n+/, "")}\n`;
+			const markdown = make(data);
+			return markdown ? `${data.trimEnd()}\n\n${markdown}`.trim() + "\n" : data;
 		});
 	}
 
@@ -243,12 +252,16 @@ export class Store {
 		await this.process(this.logPath, (data) => appendLine(data, logLine(date, habitId)));
 	}
 
+	/** Back to none for that day (a goal of several times a day starts over). */
+	async clearHabit(habitId: string, date: string): Promise<void> {
+		await this.process(this.logPath, (data) => data.split(/\r?\n/).filter((l) => !isLogOf(l, date, habitId)).join("\n"));
+	}
+
 	/** Remove a single completion for (date, habit). */
 	async decrementHabit(habitId: string, date: string): Promise<void> {
 		await this.process(this.logPath, (data) => {
 			const lines = data.split(/\r?\n/);
-			const target = logLine(date, habitId);
-			const idx = lines.findIndex((l) => l.trim() === target);
+			const idx = lines.findIndex((l) => isLogOf(l, date, habitId));
 			if (idx >= 0) lines.splice(idx, 1);
 			return lines.join("\n");
 		});

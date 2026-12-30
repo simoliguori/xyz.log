@@ -141,3 +141,21 @@ const NF_BY_NAME = new Map(NF_ICONS.map((i) => [i.name, i.glyph]));
 export function nfGlyph(icon: string): string | null {
 	return NF_BY_NAME.get(icon.replace(/^nf-/, '')) ?? null;
 }
+
+/** Words for a category or a bad habit that the icons' own keywords don't have. */
+const IT: Record<string, string> = {
+	salute: "heart-pulse", medicin: "pill", farmac: "pill", sport: "dumbbell", allenament: "dumbbell", palestra: "dumbbell",
+	birr: "beer", alcol: "beer", alcool: "beer", drink: "beer", vino: "wine", dolc: "candy", zuccher: "candy", bibit: "cup", "tè": "tea", energy: "bolt",
+	social: "phone", telefon: "phone", scroll: "phone", videogioch: "gamepad", gioch: "gamepad", scommess: "dice", azzard: "dice", shopping: "cart", acquist: "cart",
+	sigar: "cigarette", cigar: "cigarette", smok: "cigarette", fum: "cigarette", svap: "cigarette", vap: "cigarette", "caff": "coffee", pillol: "pill",
+	lettur: "book", libri: "book", studio: "book", casa: "home", lavoro: "briefcase", musica: "music", mattin: "sun", sera: "moon", sonno: "moon", natura: "leaf",
+};
+
+/** The icon that suits a name, among the ones still free. */
+export function iconForName(name: string, free: NfIcon[]): string | null {
+	const n = name.trim().toLowerCase();
+	if (n.length < 3) return null;
+	const it = Object.keys(IT).find((k) => n.startsWith(k));
+	const hit = free.find((i) => i.name === (it && IT[it])) ?? free.find((i) => i.name === n || i.aliases.includes(n));
+	return hit ? `nf-${hit.name}` : null;
+}

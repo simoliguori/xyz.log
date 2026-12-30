@@ -14,11 +14,17 @@ export interface TodoGroup {
 	overdue: boolean;
 }
 
-/**
- * Group order: events with a **future** date (and today's) sit **above** the
- * **missed/overdue** ones; undated tasks go last.
- */
-const GROUP_ORDER: TodoGroupId[] = ["today", "next7", "later", "overdue", "nodate"];
+/** Group order: what was missed (when it has its own group), then what is coming; undated last. */
+
+/** Where the missed tasks are: in a group of their own above the others, under today's own tasks,
+    or in a group after everything that is still to come. */
+export type OverduePlace = "top" | "today" | "last";
+
+const GROUP_ORDER: Record<OverduePlace, TodoGroupId[]> = {
+	top: ["overdue", "today", "next7", "later", "nodate"],
+	today: ["today", "next7", "later", "nodate"],
+	last: ["today", "next7", "later", "overdue", "nodate"],
+};
 
 function sortDated(a: Todo, b: Todo): number {
 	const d = (a.due ?? "9999").localeCompare(b.due ?? "9999");
@@ -42,36 +48,53 @@ function openSubtree(todos: Todo[], parent: Todo): Todo[] {
 }
 
 /** A top-level task immediately followed by its open subtasks, indented. */
-function withSubtasks(todos: Todo[], top: Todo): Todo[] {
+export function withSubtasks(todos: Todo[], top: Todo): Todo[] {
 	return [top, ...openSubtree(todos, top)];
 }
 
+/** The latest due first; on the same day the last one written. */
+const sortLatest = (a: Todo, b: Todo) => (b.due ?? "").localeCompare(a.due ?? "") || b.lineNo - a.lineNo;
+
 /**
- * Group open tasks by due date, with the ordering above (future over missed).
- * Only top-level tasks are bucketed/sorted; subtasks ride along under their
- * parent (indented at render time) rather than scattering into their own groups.
+ * Group open tasks by due date. The missed ones go to their `place` (under today's, clients show
+ * their date in red all the same); with `overdueNewest` the ones missed last come first there.
  */
-export function groupTodos(todos: Todo[], today: string): TodoGroup[] {
+export function groupTodos(todos: Todo[], today: string, place: OverduePlace = "today", overdueNewest = false): TodoGroup[] {
 	const week = addDays(today, 7);
 	// tasks exported from a note have their own section (groupTodosBySource)
 	const open = todos.filter((t) => t.depth === 0 && !t.done && !t.source);
+	const late = open.filter((t) => t.due && t.due < today).sort(overdueNewest ? sortLatest : sortDated);
 	const buckets: Record<TodoGroupId, Todo[]> = {
 		today: open.filter((t) => t.due === today),
 		next7: open.filter((t) => t.due && t.due > today && t.due <= week),
 		later: open.filter((t) => t.due && t.due > week),
-		overdue: open.filter((t) => t.due && t.due < today),
+		overdue: late,
 		nodate: open.filter((t) => !t.due),
 	};
 	const groups: TodoGroup[] = [];
-	for (const id of GROUP_ORDER) {
+	for (const id of GROUP_ORDER[place]) {
 		const list = buckets[id];
-		if (list.length === 0) continue;
+		if (list.length === 0 && !(id === "today" && place === "today" && late.length)) continue;
 		// "no date": newest on top (reverse insertion order); the other groups by date/time.
 		if (id === "nodate") list.sort((a, b) => b.lineNo - a.lineNo);
-		else list.sort(sortDated);
+		else if (id !== "overdue") list.sort(sortDated);
+		if (id === "today" && place === "today") list.push(...late);
 		groups.push({ id, todos: list.flatMap((t) => withSubtasks(todos, t)), overdue: id === "overdue" });
 	}
 	return groups;
+}
+
+/**
+ * The pinned tasks, for the group on top of everything, and the ones left for the other groups.
+ * A pinned task takes its subtasks along; a subtask is never pinned by itself. In the order
+ * given by hand; one pinned after that comes first. Else by date, then the last one written.
+ */
+export function splitPinned(todos: Todo[]): { pinned: Todo[]; rest: Todo[] } {
+	const tops = todos.filter((t) => t.pinned && t.depth === 0 && !t.done);
+	if (!tops.length) return { pinned: [], rest: todos };
+	const pinned = tops.sort((a, b) => a.pinOrder - b.pinOrder || sortDated(a, b) || b.lineNo - a.lineNo).flatMap((t) => withSubtasks(todos, t));
+	const taken = new Set(pinned);
+	return { pinned, rest: todos.filter((t) => !taken.has(t)) };
 }
 
 /** Open tasks exported from a note (`## [[Note]]` in Todo.md), one group per note. */
@@ -146,7 +169,8 @@ export interface HabitView {
 	doneToday: boolean;
 	countToday: number;
 	streak: number;
-	/** last N days (oldest → today): true when the goal was reached */
+	/** last N days (oldest → today): true when the goal was reached. `today` is the day being
+	    shown: `doneToday` and `countToday` are about it, the streak is always up to now */
 	last: { date: string; done: boolean; today: boolean }[];
 }
 
@@ -154,63 +178,67 @@ export function buildHabitView(
 	habit: Habit,
 	log: HabitLog,
 	today: string,
+	day = today,
 	lastDays = 7
 ): HabitView {
 	const counts = log.get(habit.id) ?? new Map<string, number>();
-	const countToday = counts.get(today) ?? 0;
+	const countToday = counts.get(day) ?? 0;
 	const last: HabitView["last"] = [];
+	// the strip stays on this week while the shown day is in it, then follows it back
+	const end = day < addDays(today, 1 - lastDays) ? day : today;
 	for (let i = lastDays - 1; i >= 0; i--) {
-		const d = addDays(today, -i);
-		last.push({ date: d, done: (counts.get(d) ?? 0) >= habit.goal, today: d === today });
+		const d = addDays(end, -i);
+		last.push({ date: d, done: (counts.get(d) ?? 0) >= habit.goal, today: d === day });
 	}
 	return {
 		habit,
 		counts,
-		doneToday: !habit.countable && countToday >= habit.goal,
+		// a daily goal can be reached even by a countable habit; a free count can't
+		doneToday: (!habit.countable || habit.goal > 1) && countToday >= habit.goal,
 		countToday,
 		streak: streak(counts, today, habit.goal, habit.cadence),
 		last,
 	};
 }
 
-/** A habit group: a category (icon shared by ≥2) or a single habit. */
+/** A habit's category. Its icon is what ties the habits to it, so no two share one. */
+export interface CategoryView extends Category {
+	/** how many habits are in it */
+	count: number;
+}
+
+/**
+ * The categories there are: the ones with a name (`categories:`), even when still empty, and in
+ * files written by hand the icons shared by two habits or more, called like the icon.
+ */
+export function habitCategories(data: TrackerData): CategoryView[] {
+	const count = new Map<string, number>();
+	for (const h of data.habits) if (h.icon) count.set(h.icon, (count.get(h.icon) ?? 0) + 1);
+	const named = new Map((data.categories ?? []).filter((c) => c.name).map((c) => [c.icon, c.name]));
+	// in the order they are shown: habits first, then the empty ones
+	return [...new Set([...count.keys(), ...named.keys()])]
+		.filter((icon) => named.has(icon) || count.get(icon)! >= 2)
+		.map((icon) => ({ icon, name: named.get(icon) ?? icon.replace(/^(lucide|nf)-/, ""), count: count.get(icon) ?? 0 }));
+}
+
+/** A habit group: a category or a habit without one. */
 export interface HabitGroup {
-	/** category when ≥2 habits share the icon, otherwise null */
+	/** null: a habit without a category */
 	category: { icon: string; name: string } | null;
 	habits: HabitView[];
 }
 
-/**
- * Habits grouped as in the plugin: when ≥2 habits share the same icon they form
- * a category (name taken from `categories:` or from the icon).
- */
-export function buildHabitGroups(data: TrackerData, today: string): HabitGroup[] {
-	const byIcon = new Map<string, Habit[]>();
-	for (const h of data.habits) {
-		if (!h.icon) continue;
-		if (!byIcon.has(h.icon)) byIcon.set(h.icon, []);
-		byIcon.get(h.icon)!.push(h);
-	}
-	const catName = (icon: string) =>
-		(data.categories ?? []).find((c) => c.icon === icon)?.name ||
-		icon.replace(/^lucide-/, "");
-
-	const groups: HabitGroup[] = [];
-	const rendered = new Set<string>();
+/** The habits by category, each where its first habit is. */
+export function buildHabitGroups(data: TrackerData, today: string, day = today): HabitGroup[] {
+	const categories = new Map(habitCategories(data).map((c) => [c.icon, c]));
+	const groups = new Map<string, HabitGroup>();
 	for (const habit of data.habits) {
-		const group = habit.icon ? byIcon.get(habit.icon) : null;
-		if (group && group.length >= 2) {
-			if (rendered.has(habit.icon)) continue;
-			rendered.add(habit.icon);
-			groups.push({
-				category: { icon: habit.icon, name: catName(habit.icon) },
-				habits: group.map((h) => buildHabitView(h, data.log, today)),
-			});
-		} else {
-			groups.push({ category: null, habits: [buildHabitView(habit, data.log, today)] });
-		}
+		const category = categories.get(habit.icon) ?? null;
+		const key = category ? `c:${category.icon}` : `h:${habit.id}`;
+		if (!groups.has(key)) groups.set(key, { category: category && { icon: category.icon, name: category.name }, habits: [] });
+		groups.get(key)!.habits.push(buildHabitView(habit, data.log, today, day));
 	}
-	return groups;
+	return [...groups.values()];
 }
 
 /* ---------------- Reminders (notifications) ---------------- */

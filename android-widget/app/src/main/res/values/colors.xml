@@ -11,4 +11,9 @@
     <color name="th_accent">#44437a</color>
     <color name="th_accent_bright">#8887c5</color>
     <color name="th_overdue">#c76a6a</color>
+    <!-- Neutral greys used when the per-widget accent is switched off (TickTick-like,
+         monochrome look): th_grey replaces th_accent (filled), th_grey_bright replaces
+         th_accent_bright (outline / chevrons / meta). -->
+    <color name="th_grey">#4a4a50</color>
+    <color name="th_grey_bright">#9a9aa0</color>
 </resources>

@@ -34,24 +34,40 @@ export interface TabLayout {
 	tiles: Tile[];
 }
 
+/** the default accent: a quiet grey that reads as "on" without adding a colour */
+export const NEUTRAL_ACCENT = "#5c5c62";
+
 export interface AppConfig {
 	folder: string;
 	lang: "it" | "en";
 	/** how dates are shown/typed in the task fields */
 	dateFormat: DateFormat;
 	accent: string;
-	/** where the accent comes from */
-	accentSource: "obsidian" | "windows" | "custom";
+	/** where the accent comes from; "neutral" is the default everywhere */
+	accentSource: "obsidian" | "windows" | "custom" | "neutral";
+	/** the config already went through the switch to a neutral default */
+	neutralSeen?: boolean;
+	/** the accent actually on screen ("" = neutral), for the Android widgets */
+	accentShown?: string;
 	/** legacy flag, kept for back-compat; superseded by accentSource */
 	syncAccent: boolean;
 	/** id of the sound played when a reminder fires ("none" = silent) */
 	notifSound: string;
 	/** how the Tasks list is ordered */
 	todoSort: TodoSort;
-	/** manual drag-to-reorder on top of the sort (persisted in Todo.md) */
-	todoDraggable: boolean;
-	/** pin overdue tasks to the top, statically, in every sort mode */
+	/** the overdue tasks above the others, in every sort mode… */
 	overdueTop: boolean;
+	/** …or after today's and the coming ones; neither: together with today's */
+	overdueLast: boolean;
+	/** among the overdue tasks, the ones missed last come first */
+	overdueNewest: boolean;
+	/** room above and below each row, in px */
+	taskGap: number;
+	habitGap: number;
+	/** PC: stay on this view, without the bar at the top; its keys sit in the tasks' heading */
+	lockView: boolean;
+	/** task groups closed by the user (shared with the widget on the phone) */
+	collapsed: string[];
 	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over
 	    here instead of at midnight ("00:00" = standard midnight) */
 	dayEnd: string;
@@ -90,13 +106,13 @@ export function uid(): string {
 }
 
 export const TILE_META: Record<TileType, { it: string; en: string; icon: string }> = {
-	header: { it: "Intestazione", en: "Header", icon: "◷" },
-	habits: { it: "Abitudini", en: "Habits", icon: "✓" },
-	todos: { it: "Attività (per data)", en: "Tasks (by date)", icon: "☰" },
-	folders: { it: "Attività (a cartelle)", en: "Tasks (folders)", icon: "🗂" },
-	history: { it: "Cronologia", en: "History", icon: "▦" },
-	habit: { it: "Abitudine singola", en: "Single habit", icon: "◆" },
-	stats: { it: "Riepilogo", en: "Summary", icon: "∑" },
+	header: { it: "Intestazione", en: "Header", icon: "clock" },
+	habits: { it: "Abitudini", en: "Habits", icon: "list-checks" },
+	todos: { it: "Attività (per data)", en: "Tasks (by date)", icon: "calendar-check" },
+	folders: { it: "Attività (a cartelle)", en: "Tasks (folders)", icon: "folder" },
+	history: { it: "Cronologia", en: "History", icon: "grid-3x3" },
+	habit: { it: "Abitudine singola", en: "Single habit", icon: "square-check" },
+	stats: { it: "Riepilogo", en: "Summary", icon: "sigma" },
 };
 
 export function newTile(type: TileType): Tile {

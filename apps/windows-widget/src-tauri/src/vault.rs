@@ -1,5 +1,16 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use crate::merge;
+
+/// Serialises every read-merge-write on the tracker files (UI writes, phone link,
+/// conflict clean-up), so none of them works on stale content.
+static IO: Mutex<()> = Mutex::new(());
+
+pub fn lock() -> MutexGuard<'static, ()> {
+    IO.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The three tracker files as raw text (parsing happens on the frontend).
 #[derive(Debug, Clone, Serialize)]
@@ -43,6 +54,112 @@ pub fn read_files(folder: &str) -> VaultFiles {
         log: read_or_empty(folder, LOG_FILE),
         todo: read_or_empty(folder, TODO_FILE),
     }
+}
+
+/// One tracker file's text, or None when it can't be read. A file caught empty is read
+/// again: another program may be half-way through rewriting it.
+pub fn read_file(folder: &str, which: &str) -> Option<String> {
+    let path = file_path(folder, which)?;
+    let text = std::fs::read_to_string(&path).ok()?;
+    if text.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        return std::fs::read_to_string(&path).ok();
+    }
+    Some(text)
+}
+
+/// Write the UI's new content of a file. `base` is what that content was derived from:
+/// if the disk has moved on meanwhile (phone, Obsidian, a sync client) the two are
+/// merged instead of overwritten. Returns what is now on disk.
+pub fn save_file(folder: &str, which: &str, content: &str, base: Option<&str>) -> std::io::Result<String> {
+    let _guard = lock();
+    let disk = read_file(folder, which).unwrap_or_default();
+    let merged = match base {
+        Some(b) if disk != b && !disk.trim().is_empty() => merge::merge3(Some(b), &disk, content),
+        _ => content.to_string(),
+    };
+    if merged != disk {
+        write_file(folder, which, &merged)?;
+    }
+    Ok(merged)
+}
+
+/// Keep a copy of a file before something other than the user's own edit rewrites it
+/// (the 20 latest per file, in the app's config folder).
+pub fn backup(config_dir: &Path, which: &str, content: &str) {
+    if content.trim().is_empty() {
+        return;
+    }
+    let dir = config_dir.join("backups");
+    let _ = std::fs::create_dir_all(&dir);
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S%3f");
+    let _ = std::fs::write(dir.join(format!("{which}-{stamp}.md")), content);
+    let prefix = format!("{which}-");
+    let mut old: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    old.retain(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&prefix)));
+    old.sort();
+    for p in old.iter().rev().skip(20) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Which tracker file a sync client's conflict copy belongs to:
+/// `Todo (PC's conflicted copy 2026-12-30).md` (Dropbox), `Todo (Conflicted copy …).md`
+/// (Obsidian Sync), `Todo.sync-conflict-…md` (Syncthing), `Todo (copia in conflitto …).md`.
+fn conflict_of(name: &str) -> Option<&'static str> {
+    let low = name.to_lowercase();
+    if !low.ends_with(".md") || !(low.contains("conflict") || low.contains("conflitto")) {
+        return None;
+    }
+    ["habits", "log", "todo"].into_iter().find(|w| {
+        let stem = file_name(w).unwrap().trim_end_matches(".md").to_lowercase();
+        low.strip_prefix(&stem).is_some_and(|rest| rest.starts_with([' ', '.', '-', '_', '(']))
+    })
+}
+
+/// Fold what a sync client left behind into the real files: conflict copies are merged
+/// (nothing either copy has is dropped) and moved to the backups, git conflict markers
+/// are resolved. Returns true when a tracker file changed.
+pub fn heal_conflicts(folder: &str, config_dir: &Path) -> bool {
+    let mut changed = false;
+    let _guard = lock();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let Some(which) = conflict_of(&name) else { continue };
+        // still being written by the sync client: next round
+        let settled = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if settled.is_some_and(|age| age.as_secs() < 3) {
+            continue;
+        }
+        let Ok(copy) = std::fs::read_to_string(entry.path()) else { continue };
+        let disk = read_file(folder, which).unwrap_or_default();
+        if disk.trim().is_empty() {
+            continue; // the real file isn't there (yet): leave everything as it is
+        }
+        let merged = if copy.trim().is_empty() { disk.clone() } else { merge::merge3(None, &disk, &copy) };
+        if merged != disk {
+            backup(config_dir, which, &disk);
+            if write_file(folder, which, &merged).is_err() {
+                continue;
+            }
+            changed = true;
+        }
+        let keep = config_dir.join("backups").join("conflicts");
+        let _ = std::fs::create_dir_all(&keep);
+        if std::fs::write(keep.join(&name), &copy).is_ok() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    for which in ["habits", "log", "todo"] {
+        let Some(disk) = read_file(folder, which) else { continue };
+        if let Some(healed) = merge::heal_markers(&disk) {
+            backup(config_dir, which, &disk);
+            changed |= write_file(folder, which, &healed).is_ok();
+        }
+    }
+    changed
 }
 
 pub fn write_file(folder: &str, which: &str, content: &str) -> std::io::Result<()> {
@@ -265,11 +382,14 @@ pub fn open_note(folder: &str, note: &str) -> std::io::Result<()> {
     cmd.arg(url).spawn().map(|_| ())
 }
 
-/// Open an http(s) URL in the user's default browser (used by the import help
-/// links). Same OS-open mechanism as `open_note`, no vault required.
+/// Open an http(s) URL in the user's default browser (used by the import
+/// guide and by the links in tasks). Not through `explorer`, as `open_note` does: it takes
+/// an address with a `?` or a `#` for a folder and opens Documents.
 pub fn open_url(url: &str) -> std::io::Result<()> {
     #[cfg(windows)]
-    let mut cmd = std::process::Command::new("explorer");
+    let mut cmd = std::process::Command::new("rundll32");
+    #[cfg(windows)]
+    cmd.arg("url.dll,FileProtocolHandler");
     #[cfg(target_os = "macos")]
     let mut cmd = std::process::Command::new("open");
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -396,4 +516,53 @@ fn b64_encode(data: &[u8]) -> String {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("xyzlog-vault-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("v")).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_stale_ui_write_does_not_drop_an_external_edit() {
+        let d = temp("stale");
+        let f = d.join("v").to_string_lossy().to_string();
+        write_file(&f, "todo", "- [ ] a\n- [ ] phone\n").unwrap();
+        let out = save_file(&f, "todo", "- [x] a\n", Some("- [ ] a\n")).unwrap();
+        assert_eq!(out, "- [x] a\n- [ ] phone\n");
+        assert_eq!(read_file(&f, "todo").unwrap(), out);
+    }
+
+    #[test]
+    fn conflict_copies_are_recognised() {
+        assert_eq!(conflict_of("Todo (PC's conflicted copy 2026-12-30).md"), Some("todo"));
+        assert_eq!(conflict_of("Habit Log.sync-conflict-20261230-101010-ABC.md"), Some("log"));
+        assert_eq!(conflict_of("Habits (Conflicted copy phone 202612301010).md"), Some("habits"));
+        assert_eq!(conflict_of("Todo (copia in conflitto di PC).md"), Some("todo"));
+        assert_eq!(conflict_of("Todo.md"), None);
+        assert_eq!(conflict_of("Todolist conflict notes.md"), None);
+        assert_eq!(conflict_of("Todo conflict.png"), None);
+    }
+
+    #[test]
+    fn conflict_copies_are_folded_in_and_kept_as_backup() {
+        let d = temp("heal");
+        let f = d.join("v").to_string_lossy().to_string();
+        write_file(&f, "todo", "# T\n- [ ] a\n").unwrap();
+        let copy = d.join("v").join("Todo (x conflicted copy).md");
+        std::fs::write(&copy, "# T\n- [ ] a\n- [ ] b\n").unwrap();
+        assert!(!heal_conflicts(&f, &d.join("c")), "too fresh");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(old).unwrap();
+        assert!(heal_conflicts(&f, &d.join("c")));
+        assert_eq!(read_file(&f, "todo").unwrap(), "# T\n- [ ] a\n- [ ] b\n");
+        assert!(!copy.exists());
+        assert!(d.join("c/backups/conflicts/Todo (x conflicted copy).md").exists());
+    }
 }

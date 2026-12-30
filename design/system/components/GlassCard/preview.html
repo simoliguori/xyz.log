@@ -1,0 +1,13 @@
+<!-- @dsCard group="Superfici" height=350 subtitle="Card, vetro dietro, desktop" -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+.desk{position:relative;height:270px;overflow:hidden;background:radial-gradient(circle at 22% 78%,#c9c9c6 0,#7d7e7c 22%,transparent 46%),radial-gradient(circle at 78% 18%,#8f9296 0,#4a4c50 26%,transparent 52%),linear-gradient(120deg,#5b5c60,#17181b)}
+.glass{position:absolute;inset:22px 34px;border-radius:10px;transition:background .25s var(--ease);background:rgba(21,21,23,var(--g))}
+.pane{position:absolute;border-radius:var(--r-card);background:rgba(21,21,23,var(--o));box-shadow:var(--card);padding:12px;top:50px;bottom:38px}
+.bar{position:absolute;left:46px;top:30px;display:flex;gap:8px;align-items:center;font:400 13px var(--font-head);transition:opacity .25s}
+.ctl{display:flex;gap:22px;padding:18px 34px;align-items:center;color:var(--muted);flex-wrap:wrap}.ctl label{display:flex;gap:9px;align-items:center}input{accent-color:var(--accent-bright)}
+</style></head><body><div class="desk" id="d"><div class="glass"></div><div class="bar" id="bar">xyz.log</div>
+<div class="pane" style="left:46px;right:52%"><div class="xl-section-title">Tasks</div><div class="xl-todo">Chiamare il dentista</div><div class="xl-todo">Comprare il regalo</div></div>
+<div class="pane" style="left:calc(48% + 16px);right:46px"><div class="xl-section-title">Habits</div><div class="xl-todo">Meditazione</div><div class="xl-todo">Lettura</div></div></div>
+<div class="ctl"><label>Opacità <input type="range" id="s" min="50" max="100" value="95"><b id="v" style="color:var(--text);font-weight:400"></b></label><label><input type="checkbox" id="h" checked> cursore sulla barra in alto</label></div>
+<script>function p(){const o=s.value/100;d.style.setProperty("--o",o);d.style.setProperty("--g",h.checked?(o*.92).toFixed(3):0);bar.style.opacity=h.checked?1:0;v.textContent=`card ${s.value}%, vetro ${h.checked?Math.round(o*92):0}%`}s.oninput=h.onchange=p;p()</script>
+</body></html>

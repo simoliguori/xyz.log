@@ -15,7 +15,7 @@ code (`packages/core`, reused by every client) and to the repo: isolated feature
 combinable, testable on their own. A "homepage" is just **a composition of modules**, not
 a monolith.
 
-![Desktop widget mockup](images/widget-mockup.svg)
+![Desktop widget](images/dashboard.png)
 
 ## 1. The idea in one line
 
@@ -136,7 +136,7 @@ want a reminder (and at which time(s)).
 **Data model (in the markdown, so it syncs everywhere):**
 - **Habits** — optional per-habit frontmatter field:
   ```yaml
-  - id: minoxidil
+  - id: magnesium
     goal: 2
     reminders: ["09:00", "21:00"]   # one notification per time, every day
   ```

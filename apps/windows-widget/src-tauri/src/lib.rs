@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
@@ -8,10 +8,12 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_window_state::StateFlags;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 mod config;
 mod gadget;
+mod link;
+mod merge;
 mod notify;
 mod vault;
 
@@ -24,6 +26,8 @@ struct AppState {
     config: Mutex<AppConfig>,
     reminders: Mutex<Vec<Reminder>>,
     fired: Mutex<HashSet<String>>,
+    /// how many times the window was moved or resized: the last one is the one to save
+    moves: std::sync::atomic::AtomicU64,
 }
 
 /* ------------------------- commands ------------------------- */
@@ -34,11 +38,71 @@ fn get_config(state: State<AppState>) -> AppConfig {
 }
 
 #[tauri::command]
-fn set_config(app: AppHandle, state: State<AppState>, cfg: AppConfig) -> Result<(), String> {
+fn set_config(app: AppHandle, window: WebviewWindow, state: State<AppState>, cfg: AppConfig) -> Result<(), String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     config::save(&dir, &cfg).map_err(|e| e.to_string())?;
-    *state.config.lock().unwrap() = cfg;
+    *state.config.lock().unwrap() = cfg.clone();
+    // the widget and its settings are two windows on the same config
+    let _ = app.emit("config-changed", serde_json::json!({ "from": window.label(), "cfg": cfg }));
     Ok(())
+}
+
+/// The settings, in a window of their own next to the widget, so that what they change is in
+/// sight. Async: a window can't be created from a command that runs on the main thread.
+#[tauri::command]
+async fn open_settings(app: AppHandle) -> Result<(), String> {
+    if let Some(open) = app.get_webview_window("settings") {
+        let _ = open.unminimize();
+        let _ = open.show();
+        return open.set_focus().map_err(|e| e.to_string());
+    }
+    const WIDTH: f64 = 400.0;
+    const GAP: f64 = 12.0;
+    let mut height: f64 = 640.0;
+    let mut place = None;
+    if let Some(main) = app.get_webview_window("main") {
+        if let (Ok(pos), Ok(size), Ok(Some(screen))) =
+            (main.outer_position(), main.outer_size(), main.current_monitor())
+        {
+            let k = screen.scale_factor();
+            let (left, top) = (screen.position().x as f64 / k, screen.position().y as f64 / k);
+            let (right, bottom) = (
+                left + screen.size().width as f64 / k,
+                // the taskbar
+                top + screen.size().height as f64 / k - 48.0,
+            );
+            let (x, y, w) = (pos.x as f64 / k, pos.y as f64 / k, size.width as f64 / k);
+            height = height.min(bottom - top - 2.0 * GAP);
+            // on the side with room for it; over the widget only when neither has
+            let at = if right - (x + w) >= WIDTH + 2.0 * GAP {
+                x + w + GAP
+            } else if x - left >= WIDTH + 2.0 * GAP {
+                x - GAP - WIDTH
+            } else if right - (x + w) > x - left {
+                right - WIDTH - GAP
+            } else {
+                left + GAP
+            };
+            let down = y.max(top + GAP).min(bottom - GAP - height);
+            place = Some((at, down));
+        }
+    }
+    let mut window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "settings",
+        tauri::WebviewUrl::App("settings.html".into()),
+    )
+    .title("xyz.log settings")
+    .inner_size(WIDTH, height)
+    .min_inner_size(320.0, 300.0)
+    .decorations(false)
+    .shadow(true)
+    .background_color(tauri::window::Color(21, 21, 23, 255));
+    window = match place {
+        Some((x, y)) => window.position(x, y),
+        None => window.center(),
+    };
+    window.build().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -47,10 +111,32 @@ fn read_files(state: State<AppState>) -> VaultFiles {
     vault::read_files(&folder)
 }
 
+/// `base` is the content the edit was made on; returns what ended up on disk, which
+/// differs from `content` when something else had changed the file meanwhile.
 #[tauri::command]
-fn write_file(state: State<AppState>, which: String, content: String) -> Result<(), String> {
+fn write_file(
+    state: State<AppState>,
+    link: State<Arc<link::Link>>,
+    which: String,
+    content: String,
+    base: Option<String>,
+) -> Result<String, String> {
     let folder = state.config.lock().unwrap().folder.clone();
-    vault::write_file(&folder, &which, &content).map_err(|e| e.to_string())
+    let out = vault::save_file(&folder, &which, &content, base.as_deref()).map_err(|e| e.to_string())?;
+    link.nudge(link::Event::Local);
+    Ok(out)
+}
+
+#[tauri::command]
+fn link_status(link: State<Arc<link::Link>>) -> link::LinkStatus {
+    link.current()
+}
+
+#[tauri::command]
+fn link_enable(app: AppHandle, link: State<Arc<link::Link>>, on: bool) -> link::LinkStatus {
+    link.set_enabled(on);
+    let _ = app.emit("link-status", ());
+    link.current()
 }
 
 #[tauri::command]
@@ -176,13 +262,18 @@ fn notify_now(app: AppHandle, title: String, body: String) -> Result<(), String>
 }
 
 #[tauri::command]
-fn set_opacity(window: WebviewWindow, pct: u32) {
-    gadget::set_opacity(&window, pct);
+fn set_opacity(app: AppHandle, pct: u32) {
+    if let Some(main) = app.get_webview_window("main") {
+        gadget::set_opacity(&main, pct);
+    }
 }
 
 #[tauri::command]
-fn set_pinned(window: WebviewWindow, on: bool) {
-    gadget::set_pinned(&window, on);
+fn set_pinned(app: AppHandle, on: bool) {
+    // asked for by the settings' window, meant for the widget
+    if let Some(main) = app.get_webview_window("main") {
+        gadget::set_pinned(&main, on);
+    }
 }
 
 /// Show or hide the docked bad-habits strip window from the main UI. Mirrors the
@@ -227,12 +318,28 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
     {
         use tauri_plugin_autostart::ManagerExt;
         let m = app.autolaunch();
-        if on {
-            m.enable().map_err(|e| e.to_string())
-        } else {
-            m.disable().map_err(|e| e.to_string())
+        if let Some(item) = app.try_state::<StartupItem>() {
+            let _ = item.0.set_checked(on);
         }
+        if on { m.enable() } else { m.disable() }.map_err(|e| e.to_string())
     }
+}
+
+/// The tray's "Launch on startup", kept in step with the switch in the settings.
+struct StartupItem(CheckMenuItem<tauri::Wry>);
+
+/// Where the window is and how big, written down as soon as it stays still: a computer that is
+/// shut down, or an update, doesn't let the app do it on its way out.
+fn save_place(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    let now = app.state::<AppState>().moves.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        if app.state::<AppState>().moves.load(Ordering::SeqCst) == now {
+            let _ = app.save_window_state(StateFlags::POSITION | StateFlags::SIZE);
+        }
+    });
 }
 
 /* ------------------------- support ------------------------- */
@@ -285,6 +392,9 @@ fn hide_widget(app: &AppHandle) {
     if let Some(strip) = app.get_webview_window("strip") {
         let _ = strip.hide();
     }
+    if let Some(settings) = app.get_webview_window("settings") {
+        let _ = settings.close();
+    }
 }
 
 fn toggle_widget(app: &AppHandle) {
@@ -300,12 +410,19 @@ fn toggle_widget(app: &AppHandle) {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let strip_on = app.state::<AppState>().config.lock().unwrap().bad_strip.show;
+    let (strip_on, startup_on) = {
+        let state = app.state::<AppState>();
+        let cfg = state.config.lock().unwrap();
+        (cfg.bad_strip.show, cfg.autostart)
+    };
     let show = MenuItem::with_id(app, "show", "Show / Hide", true, None::<&str>)?;
     let strip_item =
         CheckMenuItem::with_id(app, "strip", "Bad habits strip", true, strip_on, None::<&str>)?;
+    let startup =
+        CheckMenuItem::with_id(app, "startup", "Launch on startup", true, startup_on, None::<&str>)?;
+    app.manage(StartupItem(startup.clone()));
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &strip_item, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &strip_item, &startup, &quit])?;
     let strip_item = strip_item.clone();
     let _tray = TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
@@ -335,6 +452,19 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                         let _ = strip.hide();
                     }
                 }
+            }
+            "startup" => {
+                let state = app.state::<AppState>();
+                let cfg = {
+                    let mut cfg = state.config.lock().unwrap();
+                    cfg.autostart = !cfg.autostart;
+                    cfg.clone()
+                };
+                if let Ok(dir) = app.path().app_config_dir() {
+                    let _ = config::save(&dir, &cfg);
+                }
+                let _ = set_autostart(app.clone(), cfg.autostart);
+                let _ = app.emit("autostart-changed", cfg.autostart);
             }
             "quit" => app.exit(0),
             _ => {}
@@ -377,25 +507,48 @@ fn start_scheduler(app: AppHandle) {
     });
 }
 
+/// Watch the tracker files. Three `stat` calls five times a second cost nothing and work
+/// on every drive, sync clients' virtual ones included, where change events don't.
 fn start_watcher(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last: u128 = 0;
+        let mut round = 0u32;
         loop {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_millis(200));
             let folder = app.state::<AppState>().config.lock().unwrap().folder.clone();
             if folder.trim().is_empty() {
                 continue;
             }
+            round = round.wrapping_add(1);
+            if round % 15 == 0 {
+                if let Ok(dir) = app.path().app_config_dir() {
+                    vault::heal_conflicts(&folder, &dir);
+                }
+            }
             let sig = vault::signature(&folder);
-            if last == 0 {
-                last = sig;
-                continue;
-            }
-            if sig != last {
-                last = sig;
+            if last != 0 && sig != last {
                 let _ = app.emit("vault-changed", ());
+                app.state::<Arc<link::Link>>().nudge(link::Event::Local);
             }
+            last = sig;
         }
+    });
+}
+
+fn start_link(app: AppHandle) {
+    let link = app.state::<Arc<link::Link>>().inner().clone();
+    let folder_app = app.clone();
+    std::thread::spawn(move || {
+        link::run(
+            link,
+            move || folder_app.state::<AppState>().config.lock().unwrap().folder.clone(),
+            move |vault_written| {
+                if vault_written {
+                    let _ = app.emit("vault-changed", ());
+                }
+                let _ = app.emit("link-status", ());
+            },
+        )
     });
 }
 
@@ -406,7 +559,7 @@ pub fn run() {
         // docked under main programmatically, so it's excluded from restore)
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["strip"])
+                .with_denylist(&["strip", "settings"])
                 // Only restore WHERE and HOW BIG — never visibility. The widget must
                 // always come up visible, in the exact spot it was left, on every OS
                 // launch (and tauri.conf no longer centers it, so this restore wins).
@@ -426,8 +579,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_config,
             set_config,
+            open_settings,
             read_files,
             write_file,
+            link_status,
+            link_enable,
             attach_media,
             media_data_url,
             pick_folder,
@@ -472,9 +628,13 @@ pub fn run() {
                 // programmatic close) must hide it, never quit. Quit is tray → "Quit".
                 let close_handle = window.app_handle().clone();
                 window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        hide_widget(&close_handle);
+                    match event {
+                        WindowEvent::CloseRequested { api, .. } => {
+                            api.prevent_close();
+                            hide_widget(&close_handle);
+                        }
+                        WindowEvent::Moved(_) | WindowEvent::Resized(_) => save_place(&close_handle),
+                        _ => {}
                     }
                 });
             }
@@ -515,10 +675,12 @@ pub fn run() {
             }
 
             *app.state::<AppState>().config.lock().unwrap() = cfg;
+            app.manage(Arc::new(link::Link::new(dir.clone())));
 
             build_tray(app)?;
             start_scheduler(app.handle().clone());
             start_watcher(app.handle().clone());
+            start_link(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

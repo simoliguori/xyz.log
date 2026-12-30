@@ -12,9 +12,30 @@ export interface VaultFiles {
 
 export type FileKey = "habits" | "log" | "todo";
 
+export interface LinkStatus {
+	enabled: boolean;
+	state: "off" | "searching" | "connected";
+	/** name of the other device, once known */
+	device: string;
+	/** epoch ms of the last exchange, 0 = none yet */
+	lastSync: number;
+}
+
 export interface Backend {
 	readFiles(): Promise<VaultFiles>;
-	writeFile(which: FileKey, content: string): Promise<void>;
+	/** Save a file. `base` is the content the edit started from: if the file on disk has
+	    moved on since, both changes are merged. Returns what is on disk afterwards. */
+	writeFile(which: FileKey, content: string, base: string): Promise<string>;
+	/** false once the linked folder can't be found any more (moved or renamed) */
+	vaultReachable(): Promise<boolean>;
+	/** the direct PC <-> phone channel; null where there is none (browser preview) */
+	linkStatus(): Promise<LinkStatus | null>;
+	linkEnable(on: boolean): Promise<void>;
+	onLinkStatus(cb: () => void): void;
+	/** open the home-screen widgets' own options (Android) */
+	widgetSettings(): Promise<void>;
+	/** open Obsidian on the plugin's screen that follows Obsidian Sync (Android) */
+	obsidianSync(): Promise<void>;
 	/** copy picked bytes into the vault's `attachments/` folder; returns the
 	   vault-relative path (e.g. "attachments/photo.png") to embed in a task/note */
 	attachMedia(name: string, bytes: number[]): Promise<string>;
@@ -32,6 +53,22 @@ export interface Backend {
 	createDataFolderInVault(vault: string): Promise<string>;
 	/** notify the backend when one of the files changes (external edit / sync) */
 	onFilesChanged(cb: () => void): void;
+	/** the settings were changed from outside the page (the phone's widget) */
+	onConfigChanged?(cb: () => void): void;
+	/** the widget asks for one page of the app, "tasks" or "habits" (Android) */
+	onOpenPage?(cb: (page: string) => void): void;
+	/** open the settings in a window of their own (desktop); false where there is none */
+	openSettings(): Promise<boolean>;
+	closeSettings(): Promise<void>;
+	/** show the other window a change while it is being made, before it is saved */
+	previewConfig(cfg: AppConfig): void;
+	/** the other window changed the config */
+	onConfigElsewhere(cb: (cfg: AppConfig) => void): void;
+	/** from the settings' window: start the import in the widget, where the data is */
+	requestImport(): Promise<void>;
+	onOpenImport(cb: () => void): void;
+	/** "Launch on startup" was changed from the tray icon's menu */
+	onAutostartChanged?(cb: (on: boolean) => void): void;
 	/** fires when a reminder notification is shown, so the UI can play a sound */
 	onReminderFired(cb: () => void): void;
 	/** cross-window: the strip asks the main window to open the bad-habits manager */
@@ -48,6 +85,8 @@ export interface Backend {
 	notify(title: string, body: string): Promise<void>;
 	setOpacity(pct: number): Promise<void>;
 	setPinned(on: boolean): Promise<void>;
+	/** move the window with the mouse, until the button is released (desktop) */
+	startDrag(): Promise<void>;
 	/** show or hide the docked bad-habits strip window */
 	setBadStrip(on: boolean): Promise<void>;
 	setAutostart(on: boolean): Promise<void>;
@@ -68,6 +107,13 @@ export interface Backend {
 	readonly platform: "tauri" | "android" | "mock";
 }
 
+/** "obsidian" used to be the default, not a choice: configs from before the neutral accent
+    move over to it once, and any colour picked afterwards stays. */
+const accentChoice = (cfg: Partial<AppConfig> | null): Pick<AppConfig, "accentSource" | "neutralSeen"> => ({
+	accentSource: (cfg?.neutralSeen && cfg.accentSource) || "neutral",
+	neutralSeen: true,
+});
+
 const DEFAULT_CONFIG = (): AppConfig => ({
 	folder: "",
 	lang: "en",
@@ -77,12 +123,17 @@ const DEFAULT_CONFIG = (): AppConfig => ({
 	pinned: false,
 	autostart: true,
 	notifications: true,
-	accentSource: "obsidian",
+	accentSource: "neutral",
 	syncAccent: true,
 	notifSound: "chime",
 	todoSort: "date",
-	todoDraggable: false,
 	overdueTop: false,
+	overdueLast: true,
+	overdueNewest: true,
+	taskGap: 3,
+	habitGap: 3,
+	lockView: false,
+	collapsed: [],
 	dayEnd: "00:00",
 	activeTab: 0,
 	tabs: defaultTabs(),
@@ -96,6 +147,9 @@ const DEFAULT_CONFIG = (): AppConfig => ({
 function isTauri(): boolean {
 	return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
+
+/** the window this page is in, by the name the native side gives it */
+export const VIEW: "main" | "settings" = document.documentElement.dataset.view === "settings" ? "settings" : "main";
 
 class TauriBackend implements Backend {
 	readonly isReal = true;
@@ -126,10 +180,26 @@ class TauriBackend implements Backend {
 		await this.ready;
 		return this.invoke<VaultFiles>("read_files");
 	}
-	async writeFile(which: FileKey, content: string): Promise<void> {
+	async writeFile(which: FileKey, content: string, base: string): Promise<string> {
 		await this.ready;
-		await this.invoke("write_file", { which, content });
+		return this.invoke<string>("write_file", { which, content, base });
 	}
+	async vaultReachable(): Promise<boolean> {
+		return true;
+	}
+	async linkStatus(): Promise<LinkStatus | null> {
+		await this.ready;
+		return this.invoke<LinkStatus>("link_status");
+	}
+	async linkEnable(on: boolean): Promise<void> {
+		await this.ready;
+		await this.invoke("link_enable", { on });
+	}
+	onLinkStatus(cb: () => void): void {
+		void this.ready.then(() => this.changeEvent("link-status", cb));
+	}
+	async widgetSettings(): Promise<void> {}
+	async obsidianSync(): Promise<void> {}
 	async attachMedia(name: string, bytes: number[]): Promise<string> {
 		await this.ready;
 		return this.invoke<string>("attach_media", { name, data: bytes });
@@ -144,6 +214,7 @@ class TauriBackend implements Backend {
 		return {
 			...DEFAULT_CONFIG(),
 			...cfg,
+			...accentChoice(cfg),
 			tabs: cfg.tabs?.length ? cfg.tabs : defaultTabs(),
 			badStrip: { ...defaultBadStrip(), ...cfg.badStrip },
 		};
@@ -170,6 +241,33 @@ class TauriBackend implements Backend {
 	}
 	onFilesChanged(cb: () => void): void {
 		void this.ready.then(() => this.changeEvent("vault-changed", cb));
+	}
+	async openSettings(): Promise<boolean> {
+		await this.ready;
+		await this.invoke("open_settings");
+		return true;
+	}
+	async closeSettings(): Promise<void> {
+		const { getCurrentWindow } = await import("@tauri-apps/api/window");
+		await getCurrentWindow().close();
+	}
+	previewConfig(cfg: AppConfig): void {
+		void this.emitEvent("config-changed", { from: VIEW, cfg });
+	}
+	onConfigElsewhere(cb: (cfg: AppConfig) => void): void {
+		void this.ready.then(() =>
+			this.listenPayload<{ from: string; cfg: AppConfig }>("config-changed", (m) => m.from !== VIEW && cb(m.cfg))
+		);
+	}
+	async requestImport(): Promise<void> {
+		await this.ready;
+		await this.emitEvent("open-import");
+	}
+	onOpenImport(cb: () => void): void {
+		void this.ready.then(() => this.changeEvent("open-import", cb));
+	}
+	onAutostartChanged(cb: (on: boolean) => void): void {
+		void this.ready.then(() => this.listenPayload("autostart-changed", cb as (p: never) => void));
 	}
 	onReminderFired(cb: () => void): void {
 		void this.ready.then(() => this.changeEvent("reminder-fired", cb));
@@ -199,6 +297,10 @@ class TauriBackend implements Backend {
 	async setOpacity(pct: number): Promise<void> {
 		await this.ready;
 		await this.invoke("set_opacity", { pct });
+	}
+	async startDrag(): Promise<void> {
+		const { getCurrentWindow } = await import("@tauri-apps/api/window");
+		await getCurrentWindow().startDragging();
 	}
 	async setPinned(on: boolean): Promise<void> {
 		await this.ready;
@@ -254,13 +356,13 @@ habits:
     name: Meditation
     icon: lucide-flower
     reminders: ["08:00"]
-  - id: lamictal
-    name: Lamictal
+  - id: vitamins
+    name: Vitamins
     icon: lucide-pill
     goal: 2
     reminders: ["09:00", "21:00"]
-  - id: minoxidil
-    name: Minoxidil
+  - id: magnesium
+    name: Magnesium
     icon: lucide-pill
     goal: 2
     reminders: ["09:00", "21:00"]
@@ -278,7 +380,7 @@ categories:
 badhabits:
   - id: cigarettes
     name: Cigarettes
-    icon: lucide-cigarette
+    icon: nf-cigarette
     limit: 5
   - id: coffee
     name: Coffee
@@ -292,9 +394,9 @@ badhabits:
 - [x] ${iso(-1)} meditation
 - [x] ${iso(-2)} meditation
 - [x] ${iso(0)} meditation
-- [x] ${iso(0)} lamictal
-- [x] ${iso(-1)} lamictal
-- [x] ${iso(-1)} lamictal
+- [x] ${iso(0)} vitamins
+- [x] ${iso(-1)} vitamins
+- [x] ${iso(-1)} vitamins
 - [x] ${iso(0)} water
 - [x] ${iso(0)} water
 - [x] ${iso(0)} water
@@ -306,7 +408,7 @@ badhabits:
 
 ## Inbox
 
-- [ ] Call the dentist 🔼 📅 ${iso(2)} ⏰ 15:30
+- [ ] Call the dentist 🔽 📅 ${iso(2)} ⏰ 15:30
 - [ ] Buy the gift ⏫ 📅 ${iso(5)}
 - [ ] Pay the bill 🔺 📅 ${iso(-3)}
 - [ ] Reply to emails 📅 ${iso(0)} ⏰ 18:00
@@ -363,11 +465,22 @@ class MockBackend implements Backend {
 	async readFiles(): Promise<VaultFiles> {
 		return structuredClone(this.files);
 	}
-	async writeFile(which: FileKey, content: string): Promise<void> {
+	async writeFile(which: FileKey, content: string, _base: string): Promise<string> {
 		this.files[which] = content;
 		save(LS_FILES, this.files);
 		for (const cb of this.listeners) cb();
+		return content;
 	}
+	async vaultReachable(): Promise<boolean> {
+		return true;
+	}
+	async linkStatus(): Promise<LinkStatus | null> {
+		return null;
+	}
+	async linkEnable(_on: boolean): Promise<void> {}
+	onLinkStatus(_cb: () => void): void {}
+	async widgetSettings(): Promise<void> {}
+	async obsidianSync(): Promise<void> {}
 	private media = new Map<string, string>();
 	async attachMedia(name: string, bytes: number[]): Promise<string> {
 		let rel = `attachments/${name}`;
@@ -380,13 +493,34 @@ class MockBackend implements Backend {
 	}
 	async getConfig(): Promise<AppConfig> {
 		const saved = load<AppConfig>(LS_CONFIG);
-		const cfg = { ...DEFAULT_CONFIG(), ...saved };
+		const cfg = { ...DEFAULT_CONFIG(), ...saved, ...accentChoice(saved) };
 		cfg.folder = cfg.folder || "(preview) vault/xyz.log";
 		if (!cfg.tabs?.length) cfg.tabs = defaultTabs();
 		return cfg;
 	}
 	async setConfig(cfg: AppConfig): Promise<void> {
 		save(LS_CONFIG, cfg);
+		this.previewConfig(cfg);
+	}
+	/** the preview's two tabs, in place of the app's two windows */
+	private wire = new BroadcastChannel("xyzlog-preview");
+	async openSettings(): Promise<boolean> {
+		return !!window.open("/settings.html", "xyzlog-settings", "popup,width=400,height=640");
+	}
+	async closeSettings(): Promise<void> {
+		window.close();
+	}
+	previewConfig(cfg: AppConfig): void {
+		this.wire.postMessage({ cfg: structuredClone(cfg) });
+	}
+	onConfigElsewhere(cb: (cfg: AppConfig) => void): void {
+		this.wire.addEventListener("message", (e) => e.data.cfg && cb(e.data.cfg));
+	}
+	async requestImport(): Promise<void> {
+		this.wire.postMessage({ import: true });
+	}
+	onOpenImport(cb: () => void): void {
+		this.wire.addEventListener("message", (e) => e.data.import && cb());
 	}
 	async pickFolder(): Promise<string | null> {
 		return "(preview) vault";
@@ -425,6 +559,7 @@ class MockBackend implements Backend {
 		}
 	}
 	async setOpacity(_pct: number): Promise<void> {}
+	async startDrag(): Promise<void> {}
 	async setPinned(_on: boolean): Promise<void> {}
 	async setBadStrip(_on: boolean): Promise<void> {}
 	async setAutostart(_on: boolean): Promise<void> {}
@@ -511,6 +646,7 @@ declare global {
 		__xyzResolve?: (reqId: string, value: unknown) => void;
 		__xyzReject?: (reqId: string, message: string) => void;
 		__xyzEmit?: (event: string, payload?: string) => void;
+		__xyzBack?: () => boolean;
 	}
 }
 
@@ -521,6 +657,15 @@ function hasAndroidBridge(): boolean {
 class AndroidBackend implements Backend {
 	readonly isReal = true;
 	readonly platform = "android" as const;
+	/* one window: the settings are a sheet in it */
+	async openSettings(): Promise<boolean> {
+		return false;
+	}
+	async closeSettings(): Promise<void> {}
+	previewConfig(_cfg: AppConfig): void {}
+	onConfigElsewhere(_cb: (cfg: AppConfig) => void): void {}
+	async requestImport(): Promise<void> {}
+	onOpenImport(_cb: () => void): void {}
 	private seq = 0;
 	private pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 	private events = new Map<string, Array<(p: string) => void>>();
@@ -565,20 +710,48 @@ class AndroidBackend implements Backend {
 	async readFiles(): Promise<VaultFiles> {
 		return this.call<VaultFiles>("readFiles");
 	}
-	async writeFile(which: FileKey, content: string): Promise<void> {
-		await this.call("writeFile", which, content);
+	async writeFile(which: FileKey, content: string, base: string): Promise<string> {
+		return this.call<string>("writeFile", which, content, base);
+	}
+	async vaultReachable(): Promise<boolean> {
+		return this.call<boolean>("vaultReachable");
+	}
+	async linkStatus(): Promise<LinkStatus | null> {
+		return this.call<LinkStatus>("linkStatus");
+	}
+	async linkEnable(on: boolean): Promise<void> {
+		await this.call("linkEnable", on);
+	}
+	onLinkStatus(cb: () => void): void {
+		this.on("link-status", cb);
+	}
+	async widgetSettings(): Promise<void> {
+		await this.call("widgetSettings");
+	}
+	async obsidianSync(): Promise<void> {
+		await this.call("obsidianSync");
 	}
 	async attachMedia(name: string, bytes: number[]): Promise<string> {
 		return this.call<string>("attachMedia", name, bytesToB64(bytes));
 	}
-	async mediaSrc(rel: string): Promise<string> {
-		return this.call<string>("mediaSrc", rel);
+	/** pictures already read: rows are redrawn at every tick, and the vault is slow to ask */
+	private pictures = new Map<string, Promise<string>>();
+	mediaSrc(rel: string): Promise<string> {
+		const known = this.pictures.get(rel);
+		if (known) return known;
+		const src = this.call<string>("mediaSrc", rel);
+		this.pictures.set(rel, src);
+		if (this.pictures.size > 40) this.pictures.delete(this.pictures.keys().next().value!);
+		const forget = () => this.pictures.delete(rel);
+		src.then((s) => { if (!s) forget(); }, forget);
+		return src;
 	}
 	async getConfig(): Promise<AppConfig> {
 		const cfg = (await this.call<Partial<AppConfig>>("getConfig")) ?? {};
 		return {
 			...DEFAULT_CONFIG(),
 			...cfg,
+			...accentChoice(cfg),
 			tabs: cfg.tabs?.length ? cfg.tabs : defaultTabs(),
 			badStrip: { ...defaultBadStrip(), ...cfg.badStrip },
 		};
@@ -597,6 +770,14 @@ class AndroidBackend implements Backend {
 	}
 	async createDataFolderInVault(vault: string): Promise<string> {
 		return this.call<string>("createDataFolderInVault", vault);
+	}
+	onConfigChanged(cb: () => void): void {
+		this.on("config-changed", cb);
+	}
+	onOpenPage(cb: (page: string) => void): void {
+		const ask = () => void this.call<string>("openPage").then((page) => page && cb(page));
+		this.on("open-page", ask);
+		ask();
 	}
 	onFilesChanged(cb: () => void): void {
 		this.on("files-changed", cb);
@@ -619,6 +800,7 @@ class AndroidBackend implements Backend {
 		await this.call("notify", title, body);
 	}
 	async setOpacity(_pct: number): Promise<void> {}
+	async startDrag(): Promise<void> {}
 	async setPinned(_on: boolean): Promise<void> {}
 	async setBadStrip(_on: boolean): Promise<void> {}
 	async setAutostart(_on: boolean): Promise<void> {}

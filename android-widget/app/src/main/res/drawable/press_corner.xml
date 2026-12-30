@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The small + in the widget's corner: it can be tapped around it, but only a circle on it lights up. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33ffffff">
+    <item
+        android:id="@android:id/mask"
+        android:width="19dp"
+        android:height="19dp"
+        android:gravity="top|right"
+        android:right="13dp"
+        android:top="10.5dp">
+        <shape android:shape="oval">
+            <solid android:color="#ffffff" />
+        </shape>
+    </item>
+</ripple>

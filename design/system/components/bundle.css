@@ -1,0 +1,629 @@
+/* built from apps/windows-widget/src/styles.css by design/build.mjs */
+@import url("https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@400;500;700&display=swap");
+:root {
+	
+	--xl-bg: var(--bg);
+	--xl-bg2: var(--bg2);
+	--xl-surface: var(--surface);
+	--xl-border: var(--border);
+	--xl-text: var(--text);
+	--xl-muted: var(--muted);
+	--xl-accent: var(--accent); 
+	--xl-accent-bright: var(--accent-bright);
+	--xl-accent-soft: var(--accent-soft);
+	
+	--xl-safe-top: 0px;
+	--xl-safe-bottom: 0px;
+	--xl-safe-left: 0px;
+	--xl-safe-right: 0px;
+	--xl-overdue: var(--overdue);
+	--xl-prio-highest: var(--prio-highest);
+	--xl-prio-high: var(--prio-high);
+	--xl-prio-low: var(--prio-low);
+	--xl-prio-lowest: var(--prio-lowest);
+	--xl-opacity: var(--card-opacity);
+	
+	--xl-head: "Roboto Mono", "Symbols Nerd Font Mono", ui-monospace, monospace;
+	--xl-sans: "Roboto", system-ui, sans-serif;
+	--xl-mono: var(--xl-sans);
+	
+	--xl-nerd: "Symbols Nerd Font Mono", monospace;
+	--xl-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 15' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.9 8l2.5 2.5L11.2 5'/%3E%3C/svg%3E");
+	--xl-serif: var(--xl-head);
+	--xl-gap: 10px;
+	--xl-row: 92px;
+	
+	--xl-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--xl-ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.4 var(--font-body); }
+.nf { font-family: var(--font-glyph); }
+.xl-logo {
+	font-family: var(--xl-serif);
+	font-size: 15px;
+	
+	color: var(--xl-text);
+	letter-spacing: 0.02em;
+	
+	display: inline-flex;
+	align-items: center;
+	height: 24px;
+	line-height: 1;
+	
+	margin-left: 30px;
+}
+.xl-tab {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	color: var(--xl-muted);
+	font-family: var(--xl-mono);
+	font-size: 12px;
+	padding: 5px 10px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.xl-tab:hover {
+	background: var(--xl-bg2);
+}
+.xl-tab.is-active {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+	color: var(--xl-text);
+}
+.xl-icon-btn {
+	width: 30px;
+	height: 30px;
+	border-radius: 8px;
+	border: 1px solid var(--xl-border);
+	background: var(--xl-bg2);
+	color: var(--xl-text);
+	cursor: pointer;
+	font-size: 14px;
+}
+.xl-icon-btn:hover {
+	background: var(--xl-surface);
+}
+.xl-icon-btn.is-on {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+}
+.xl-bad-cell {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	padding: 6px 14px 6px 6px;
+	border: 1px solid var(--xl-border);
+	border-radius: 999px;
+	background: var(--xl-bg2);
+	cursor: pointer;
+	user-select: none;
+	touch-action: manipulation;
+	transition: border-color .15s, background .15s;
+}
+.xl-bad-cell:hover { border-color: var(--xl-accent); }
+.xl-bad-cell.is-over { border-color: #d6504a; background: color-mix(in srgb, #d6504a 14%, var(--xl-bg2)); }
+.xl-bad-ico {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px; height: 34px;
+	border-radius: 50%;
+	background: var(--xl-surface);
+	color: var(--xl-text);
+}
+.xl-bad-ico.is-over { color: #ff6b63; }
+.xl-bad-ico svg { width: 20px; height: 20px; }
+.xl-motion { display: block; overflow: visible; }
+.xl-bad-ico .xl-motion { width: 26px; height: 26px; }
+.xl-bad-meta { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.18; }
+.xl-bad-name { font-size: 13px; color: var(--xl-text); white-space: nowrap; }
+.xl-bad-count { font-size: 15px; font-weight: 500; color: var(--xl-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xl-bad-timer { font-size: 11px; color: var(--xl-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xl-bad-ico.is-motion { animation: none; }
+.xl-section-title {
+	font-family: var(--xl-serif);
+	font-weight: 400;
+	font-size: 14px;
+	margin: 0 0 6px;
+	color: var(--xl-accent-bright);
+	border-bottom: 1px solid var(--xl-border);
+	padding-bottom: 3px;
+}
+.xl-habit {
+	border-radius: 6px;
+	
+	padding: var(--habit-gap, 3px) 6px;
+	margin-bottom: 2px;
+}
+.xl-habit:hover,
+.xl-habit:has(> .xl-habit-expand) { background: var(--xl-bg2); }
+.xl-habit:has(> .xl-habit-expand) { padding-bottom: 8px; margin-bottom: 6px; border-radius: 10px; }
+.xl-habit-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	cursor: pointer;
+}
+.xl-check {
+	
+	width: 16px;
+	height: 16px;
+	min-width: 16px;
+	border-radius: 5px;
+	border: 1.5px solid var(--xl-accent-bright);
+	background: transparent;
+	color: var(--xl-text);
+	cursor: pointer;
+	font-size: 11px;
+	line-height: 1;
+	padding: 0;
+}
+.xl-check.is-done {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+}
+.xl-check.is-done,
+.xl-count.is-done {
+	font-size: 0;
+}
+.xl-check.is-done::after,
+.xl-count.is-done::after {
+	content: "";
+	display: block;
+	width: 100%;
+	height: 100%;
+	background: var(--xl-text);
+	-webkit-mask: var(--xl-tick) center / 13px 13px no-repeat;
+	mask: var(--xl-tick) center / 13px 13px no-repeat;
+}
+.xl-checking.is-done::after { animation: xl-tick-draw 0.24s 0.1s cubic-bezier(0.3, 0, 0.3, 1) backwards; }
+@keyframes xl-tick-draw {
+	from { clip-path: inset(0 100% 0 0); }
+	to { clip-path: inset(0 0 0 0); }
+}
+.xl-burst {
+	position: fixed;
+	z-index: 70;
+	width: 60px;
+	height: 60px;
+	overflow: visible;
+	pointer-events: none;
+	fill: none;
+	stroke: var(--xl-accent-bright);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+}
+.xl-burst path { stroke-dasharray: 1; }
+.xl-sweep {
+	position: fixed;
+	z-index: 69;
+	pointer-events: none;
+	border-radius: 7px;
+	background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--xl-accent-bright) 26%, transparent) 50%, transparent 58%) no-repeat;
+	background-size: 260% 100%;
+}
+.xl-count {
+	min-width: 16px;
+	height: 16px;
+	border-radius: 5px;
+	border: 1.5px solid var(--xl-accent-bright);
+	background: transparent;
+	
+	color: color-mix(in srgb, var(--xl-muted) 80%, var(--xl-bg));
+	font-family: var(--xl-mono);
+	font-size: 9.5px;
+	font-weight: 400;
+	letter-spacing: 0.01em;
+	cursor: pointer;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+}
+.xl-count sup,
+.xl-count sub {
+	font-size: 8.5px;
+	line-height: 1;
+}
+.xl-count sup {
+	vertical-align: 0.32em;
+}
+.xl-count sub {
+	vertical-align: -0.22em;
+}
+.xl-count .xl-frac-slash {
+	font-size: 11px;
+	margin: 0 -1px;
+	opacity: 0.85;
+}
+.xl-count.is-done {
+	background: var(--xl-accent);
+	border-color: var(--xl-accent);
+	color: var(--xl-text);
+}
+.xl-count.xl-count-slice {
+	--edge: transparent;
+	background:
+		linear-gradient(135deg, transparent calc(var(--at) - 1.6px), var(--edge) calc(var(--at) - 0.4px), var(--edge) calc(var(--at) + 0.2px), transparent calc(var(--at) + 1.2px)),
+		repeating-linear-gradient(135deg, transparent 0 calc(100% / var(--n) - 1.2px), color-mix(in srgb, var(--xl-muted) 34%, transparent) calc(100% / var(--n) - 0.5px), transparent calc(100% / var(--n))),
+		linear-gradient(135deg, var(--xl-accent) calc(var(--at) - 0.5px), transparent calc(var(--at) + 0.5px));
+	background-origin: border-box;
+	background-clip: border-box;
+	
+	border-color: color-mix(in srgb, var(--xl-accent-bright) 55%, var(--xl-accent));
+}
+.xl-count.xl-count-slice.is-pouring { --edge: var(--xl-text); }
+.xl-count-minus {
+	width: 18px;
+	height: 18px;
+	border-radius: 6px;
+	border: 1px solid var(--xl-border);
+	background: var(--xl-bg);
+	color: var(--xl-muted);
+	cursor: pointer;
+	font-size: 13px;
+	line-height: 1;
+	padding: 0;
+	margin-left: -3px;
+}
+.xl-count-minus:hover {
+	color: var(--xl-overdue);
+}
+.xl-habit-name {
+	flex: 0 1 auto;
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.xl-habit.is-done .xl-habit-name {
+	text-decoration: line-through;
+	color: var(--xl-muted);
+}
+.xl-streak {
+	color: var(--xl-accent-bright);
+	font-size: 11px;
+	font-weight: 700;
+}
+.xl-strip {
+	display: flex;
+	gap: 3px;
+	margin-left: auto;
+}
+.xl-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--xl-surface);
+}
+.xl-dot.is-done {
+	background: var(--xl-accent);
+}
+.xl-dot.is-today {
+	outline: 1.5px solid var(--xl-accent-bright);
+	outline-offset: 1px;
+	
+	margin: 0 2.5px;
+}
+.xl-habit-row:hover .xl-del,
+.xl-todo:hover .xl-del {
+	opacity: 0.7;
+}
+.xl-habit-row:hover .xl-habit-bell {
+	opacity: 0.7;
+}
+.xl-habit + .xl-category { margin-top: 10px; }
+.xl-category-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	
+	padding: 0 6px;
+	margin-bottom: 3px;
+	color: var(--xl-muted);
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.1em;
+	cursor: grab;
+	border-radius: 6px;
+	transition: background 0.14s var(--xl-ease);
+}
+.xl-category-head:active {
+	cursor: grabbing;
+}
+.xl-category-head:hover .xl-cat-grip {
+	opacity: 0.85;
+}
+.xl-habit.is-dragging {
+	opacity: 0.5;
+}
+.xl-category-name.xl-cat-editable {
+	padding: 1px 5px;
+	margin: 0 -2px;
+}
+.xl-category-head:hover .xl-category-name.xl-cat-editable {
+	background: var(--xl-surface);
+	color: var(--xl-text);
+}
+.xl-category.xl-drop-before,
+.xl-habit.xl-drop-before {
+	box-shadow: inset 0 2px 0 var(--xl-accent-bright);
+}
+.xl-category.xl-drop-after,
+.xl-habit.xl-drop-after {
+	box-shadow: inset 0 -2px 0 var(--xl-accent-bright);
+}
+.xl-group-count {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	box-sizing: border-box;
+	min-width: 22px;
+	height: 15px;
+	padding: 0 7px;
+	border-radius: 999px;
+	background: var(--xl-surface);
+	font-size: 10px;
+	line-height: 1;
+	letter-spacing: 0;
+	font-variant-numeric: tabular-nums;
+}
+.xl-heatmap {
+	--cell: 10px;
+	--step: calc(var(--cell) + 3px);
+	
+	--ring: 3px;
+	
+	display: flex;
+	gap: 2px;
+	margin-top: 10px;
+	padding-top: 7px;
+	border-top: 1px solid var(--xl-border);
+}
+.xl-heatmap-days {
+	display: grid;
+	flex: none;
+	width: 18px;
+	text-align: right;
+	grid-auto-rows: var(--cell);
+	gap: 3px;
+	padding-top: var(--ring);
+	color: var(--xl-muted);
+	font-size: 9px;
+	line-height: var(--cell);
+}
+.xl-heatmap-scroll {
+	box-sizing: content-box;
+	flex: none;
+	width: calc(round(down, 100% - 20px - var(--ring), var(--step)) - 3px);
+	padding: var(--ring);
+	overflow-x: auto;
+	scroll-snap-type: x proximity;
+	scroll-padding: var(--ring);
+	scrollbar-width: none;
+}
+.xl-heatmap-scroll::-webkit-scrollbar { display: none; }
+.xl-heatmap-grid {
+	display: grid;
+	grid-auto-flow: column;
+	grid-template-rows: repeat(7, var(--cell));
+	grid-auto-columns: var(--cell);
+	gap: 3px;
+	width: max-content;
+}
+.xl-cell {
+	width: var(--cell, 10px);
+	height: var(--cell, 10px);
+	border-radius: 3px;
+	background: var(--xl-surface);
+	scroll-snap-align: start;
+}
+.xl-cell.is-done {
+	background: var(--xl-accent);
+}
+.xl-cell.is-today {
+	outline: 1.5px solid var(--xl-accent-bright);
+	outline-offset: 1px;
+}
+.xl-cell.is-future {
+	background: transparent;
+}
+.xl-heatmap-caption {
+	color: var(--xl-muted);
+	font-size: 11px;
+	margin-top: 6px;
+}
+.xl-smart {
+	color: #fff;
+	background: color-mix(in srgb, var(--xl-accent) 80%, transparent);
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--xl-accent) 80%, transparent);
+	border-radius: 3px;
+}
+.xl-pickbtn {
+	width: 30px;
+	height: 27px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--xl-bg2);
+	border: 1px solid var(--xl-border);
+	border-radius: 6px;
+	font-family: var(--xl-nerd);
+	font-size: 14px;
+	line-height: 1;
+	color: var(--xl-muted);
+	cursor: pointer;
+	padding: 0;
+	transition: border-color 0.15s var(--xl-ease), background 0.15s var(--xl-ease), color 0.15s var(--xl-ease);
+}
+.xl-pickbtn:hover {
+	border-color: var(--xl-accent-bright);
+	color: var(--xl-text);
+}
+.xl-pickbtn.is-set {
+	border-color: var(--xl-accent-bright);
+	color: var(--xl-accent-bright);
+	background: color-mix(in srgb, var(--xl-accent) 14%, var(--xl-bg2));
+}
+.xl-add-btn {
+	background: var(--xl-accent);
+	color: var(--xl-text);
+	border: none;
+	padding: 0;
+	cursor: pointer;
+}
+.xl-todo-scroll > .xl-todo + .xl-group { margin-top: 8px; }
+.xl-group-title {
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.12em;
+	color: var(--xl-muted);
+	margin: 0 0 3px;
+	
+	padding: 0 6px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	list-style: none;
+}
+.xl-group-title::-webkit-details-marker {
+	display: none;
+}
+.xl-group-overdue .xl-group-title {
+	color: var(--xl-overdue);
+}
+.xl-group-pinned .xl-group-title { color: var(--xl-text); font-weight: 700; }
+.xl-group-pinned .xl-group-count { background: color-mix(in srgb, var(--xl-text) 14%, transparent); }
+.xl-group-source .xl-group-title {
+	color: var(--xl-accent-bright);
+}
+.xl-todo {
+	--box: 16px;
+	--pad: var(--task-gap, 3px);
+	
+	--nest: 21px;
+	position: relative;
+	padding: var(--pad) 6px var(--pad) calc(6px + var(--level, 0) * var(--nest));
+	border-radius: 6px;
+	font-size: 12px;
+	line-height: 1.3;
+}
+.xl-todo:hover {
+	background: var(--xl-bg2);
+}
+.xl-branch {
+	--mid: calc(var(--pad) + var(--box) / 2);
+	position: absolute;
+	left: calc(6px + var(--at) * var(--nest) + var(--box) / 2 - 0.5px);
+	width: 1px;
+	background: color-mix(in srgb, var(--xl-muted) 55%, var(--xl-bg));
+	pointer-events: none;
+}
+.xl-branch.is-through { top: -4px; bottom: 0; }
+.xl-branch.is-to { top: -4px; height: calc(var(--mid) + 4px); }
+.xl-branch.is-to::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	bottom: 0;
+	width: calc(var(--nest) - var(--box) / 2);
+	height: 1px;
+	background: inherit;
+}
+.xl-branch.is-from { top: calc(var(--pad) + var(--box)); bottom: 0; }
+.xl-todo-main {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+}
+.xl-todo.is-done .xl-todo-text {
+	color: var(--xl-muted);
+	text-decoration: line-through;
+}
+.xl-todo-text {
+	flex: 1;
+	min-width: 0;
+	
+	line-height: 16px;
+	
+	overflow-wrap: anywhere;
+}
+.xl-todo-desc {
+	margin: 1px 0 -1px 24px;
+	color: var(--xl-muted);
+	font-size: 11px;
+	word-break: break-word;
+}
+.xl-prio-dot {
+	width: 8px;
+	height: 8px;
+	min-width: 8px;
+	border-radius: 50%;
+}
+.xl-prio-highest { background: var(--xl-prio-highest); }
+.xl-prio-high { background: var(--xl-prio-high); }
+.xl-prio-low { background: var(--xl-prio-low); }
+.xl-prio-lowest { background: var(--xl-prio-lowest); }
+.xl-prio-none { background: transparent; }
+.xl-due {
+	color: var(--xl-muted);
+	font-size: 11px;
+	white-space: nowrap;
+	flex-shrink: 0;
+	padding-top: 2px;
+}
+.xl-due.is-overdue {
+	color: var(--xl-overdue);
+	font-weight: 700;
+}
+.xl-hist-strip .xl-cell {
+	width: 8px;
+	height: 8px;
+}
+.xl-todo {
+	transition: max-height 0.22s ease, opacity 0.18s ease, padding 0.22s ease, margin 0.22s ease;
+}
+.xl-todo-text { cursor: text; }
+.xl-add-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 1;
+}
+.xl-tabs > .xl-tab { position: relative; z-index: 1; }
+.xl-tabs.is-turning > .xl-tab { background: none; border-color: transparent; transition: color .15s; }
+.xl-heatmap-scroll { touch-action: auto; }
+.xl-todo-main > .xl-prio-dot {
+	margin-top: 5px;
+}
+.xl-add .xl-sort-btn,
+.xl-add .xl-pickbtn,
+.xl-add .xl-add-prio,
+.xl-add .xl-add-btn {
+	flex: none;
+	width: var(--key);
+	height: var(--key);
+	padding: 0;
+	border-radius: calc(3px + var(--key) * 0.16);
+	font-size: calc(4px + var(--key) * 0.33);
+}
+.xl-add .xl-add-btn { width: var(--plus); height: var(--plus); }
+.xl-add .xl-add-btn svg { width: 58%; height: 58%; }
+.xl-pin-block.is-ordering .xl-todo:hover { background: none; }
+.xl-section-head > .xl-section-title { flex: 1; min-width: 0; margin: 0; border: none; }
+.xl-heatmap-grid .xl-cell:not(.is-future) { cursor: pointer; }
+.xl-dot.is-now,
+.xl-cell.is-now { outline: 1px solid color-mix(in srgb, var(--xl-muted) 75%, transparent); outline-offset: 1px; }
+.xl-dot.is-now { margin: 0 2.5px; }
+.xl-heatmap-grid .xl-cell:not(.is-future):hover { box-shadow: 0 0 0 1.5px var(--xl-muted); }

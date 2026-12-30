@@ -7,7 +7,6 @@ import { Category, Habit, HabitLog, Priority, Todo } from "./types";
 export const PRIORITY_EMOJI: Record<Priority, string> = {
 	[Priority.Highest]: "🔺",
 	[Priority.High]: "⏫",
-	[Priority.Medium]: "🔼",
 	[Priority.None]: "",
 	[Priority.Low]: "🔽",
 	[Priority.Lowest]: "⏬",
@@ -17,8 +16,12 @@ const DATE_RE = /\d{4}-\d{2}-\d{2}/;
 const DUE_RE = new RegExp(`📅\\s*(${DATE_RE.source})`, "u");
 const DONE_RE = new RegExp(`✅\\s*(${DATE_RE.source})`, "u");
 const TIME_RE = /⏰\s*(\d{1,2}:\d{2})/u;
+/** a pinned task, and its place among them once they were put in order (`📌2`); some keyboards
+    add a variation selector */
+const PIN_RE = /\s*📌\uFE0F?(\d{1,3}(?=\s|$))?/gu;
 const TODO_LINE_RE = /^(\s*)- \[([ xX])\]\s+(.*)$/;
-const LOG_LINE_RE = /^-\s*\[[xX]\]\s+(\d{4}-\d{2}-\d{2})\s+([a-z0-9-]+)\s*$/;
+// what another plugin adds after the id (`✅ 2026-12-25 🆔 my3iy3rx`) is left alone
+const LOG_LINE_RE = /^-\s*\[[xX]\]\s+(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}))?\s+([a-z0-9-]+)(?:\s+[^\sa-z0-9].*)?\s*$/;
 
 function unquote(s: string): string {
 	const t = s.trim();
@@ -114,7 +117,7 @@ export function parseLog(content: string): HabitLog {
 	for (const line of content.split(/\r?\n/)) {
 		const m = line.match(LOG_LINE_RE);
 		if (!m) continue;
-		const [, date, id] = m;
+		const [, date, , id] = m;
 		if (!log.has(id)) log.set(id, new Map());
 		const byDate = log.get(id)!;
 		byDate.set(date, (byDate.get(date) ?? 0) + 1);
@@ -126,11 +129,17 @@ export function logLine(date: string, habitId: string): string {
 	return `- [x] ${date} ${habitId}`;
 }
 
+/** Is this the line of (date, habit)? Timed ones (bad habits) are not. */
+export function isLogOf(line: string, date: string, habitId: string): boolean {
+	const m = line.match(LOG_LINE_RE);
+	return !!m && m[1] === date && !m[2] && m[3] === habitId;
+}
+
 /** Add or remove the log line for (date, habit). Returns the new content. */
 export function toggleLog(content: string, date: string, habitId: string): string {
 	const target = logLine(date, habitId);
 	const lines = content.split(/\r?\n/);
-	const idx = lines.findIndex((l) => l.trim() === target);
+	const idx = lines.findIndex((l) => isLogOf(l, date, habitId));
 	if (idx >= 0) {
 		lines.splice(idx, 1);
 	} else {
@@ -177,7 +186,6 @@ export function parseTodoLine(line: string, lineNo: number): Todo | null {
 	for (const p of [
 		Priority.Highest,
 		Priority.High,
-		Priority.Medium,
 		Priority.Low,
 		Priority.Lowest,
 	]) {
@@ -191,13 +199,18 @@ export function parseTodoLine(line: string, lineNo: number): Todo | null {
 		.replace(DUE_RE, "")
 		.replace(DONE_RE, "")
 		.replace(TIME_RE, "")
+		.replace(PIN_RE, "")
 		.replace(/[🔺⏫🔼🔽⏬]/gu, "")
 		.replace(/\s{2,}/g, " ")
 		.trim();
 
 	const tags = [...text.matchAll(/#[\w/-]+/g)].map((t) => t[0]);
 
-	return { raw: line, lineNo, depth, done, text, due, time, doneDate, priority, tags };
+	return {
+		raw: line, lineNo, depth, done, text, due, time, doneDate, priority, tags,
+		pinned: rest.includes("📌"),
+		pinOrder: Number([...rest.matchAll(PIN_RE)][0]?.[1] ?? 0),
+	};
 }
 
 /**
@@ -381,7 +394,7 @@ export function serializeTodo(
    and done date (the description, on separate lines, is left untouched). */
 export function updateTodoLine(
 	todo: Todo,
-	fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null }
+	fields: { text?: string; priority?: Priority; due?: string | null; time?: string | null; pinned?: boolean }
 ): string {
 	const indent = todo.raw.match(/^(\s*)/)?.[1] ?? "";
 	const box = todo.done ? "x" : " ";
@@ -390,11 +403,17 @@ export function updateTodoLine(
 	const due = fields.due !== undefined ? fields.due : todo.due;
 	const time = fields.time !== undefined ? fields.time : todo.time;
 	let line = `${indent}- [${box}] ${text}`;
+	if (fields.pinned ?? todo.pinned) line += ` 📌${(todo.pinned && todo.pinOrder) || ""}`;
 	if (priority !== Priority.None) line += ` ${PRIORITY_EMOJI[priority]}`;
 	if (due) line += ` 📅 ${due}`;
 	if (time) line += ` ⏰ ${time}`;
 	if (todo.done && todo.doneDate) line += ` ✅ ${todo.doneDate}`;
 	return line;
+}
+
+/** Writes on the pinned tasks the order they were put in: `lines` are theirs, first to last. */
+export function orderPins(content: string, lines: string[]): string {
+	return lines.reduce((c, raw, i) => replaceLine(c, raw, () => raw.replace(PIN_RE, ` 📌${i + 1}`)), content);
 }
 
 /** Toggle a task line's done state. `today` in ISO format. */

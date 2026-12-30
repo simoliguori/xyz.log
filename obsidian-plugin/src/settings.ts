@@ -9,6 +9,10 @@ export interface TrackerSettings {
 	lang: Lang;
 	/** pin overdue tasks into a block above everything else in the task list */
 	overdueTop: boolean;
+	/** or below today and what is coming; neither: together with today */
+	overdueLast: boolean;
+	/** among the overdue tasks, the ones missed last come first */
+	overdueNewest: boolean;
 	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over
 	    here instead of at midnight ("00:00" = standard midnight) */
 	dayEnd: string;
@@ -19,6 +23,8 @@ export const DEFAULT_SETTINGS: TrackerSettings = {
 	heatmapWeeks: 52,
 	lang: "en",
 	overdueTop: false,
+	overdueLast: true,
+	overdueNewest: true,
 	dayEnd: "00:00",
 };
 
@@ -80,14 +86,29 @@ export class TrackerSettingTab extends PluginSettingTab {
 		new Setting(containerEl)
 			.setName(t("setOverdueName"))
 			.setDesc(t("setOverdueDesc"))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.overdueTop)
+			.addDropdown((d) =>
+				d
+					.addOption("top", t("overdueTop"))
+					.addOption("today", t("overdueToday"))
+					.addOption("last", t("overdueLast"))
+					.setValue(this.plugin.settings.overdueTop ? "top" : this.plugin.settings.overdueLast ? "last" : "today")
 					.onChange(async (value) => {
-						this.plugin.settings.overdueTop = value;
+						this.plugin.settings.overdueTop = value === "top";
+						this.plugin.settings.overdueLast = value === "last";
 						await this.plugin.saveSettings();
 						this.plugin.refreshView();
 					})
+			);
+
+		new Setting(containerEl)
+			.setName(t("setOverdueNewestName"))
+			.setDesc(t("setOverdueNewestDesc"))
+			.addToggle((toggle) =>
+				toggle.setValue(this.plugin.settings.overdueNewest).onChange(async (value) => {
+					this.plugin.settings.overdueNewest = value;
+					await this.plugin.saveSettings();
+					this.plugin.refreshView();
+				})
 			);
 
 		new Setting(containerEl)

@@ -5,15 +5,15 @@ import android.content.Context
 import android.content.Intent
 import dev.simol.xyzlog.data.MarkdownParser
 import dev.simol.xyzlog.data.Prefs
-import dev.simol.xyzlog.data.VaultRepository
+import dev.simol.xyzlog.data.TrackerStore
 import java.time.LocalDateTime
 
 /** Fires at the scheduled time: shows the due reminders and reschedules. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (Prefs(context).notificationsEnabled) {
-            val data = runCatching { VaultRepository(context).readData() }.getOrNull()
-            if (data != null) {
+            val data = TrackerStore.data(context)
+            run {
                 val now = LocalDateTime.now()
                 val hm = "%02d:%02d".format(now.hour, now.minute)
                 val today = now.toLocalDate()

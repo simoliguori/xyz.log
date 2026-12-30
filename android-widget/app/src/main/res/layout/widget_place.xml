@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The place of a row that moves: as tall as the row, while what it holds may be elsewhere.
+     The launcher cuts a row to its own bounds: they reach out by the margins, and the padding
+     takes that back. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="-640dp"
+    android:layout_marginBottom="-640dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:paddingTop="640dp"
+    android:paddingBottom="640dp">
+
+    <FrameLayout
+        android:id="@+id/place"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false" />
+</FrameLayout>

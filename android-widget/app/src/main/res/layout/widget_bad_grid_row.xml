@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One row of the packed bad-habits grid. Added to bad_grid with height 0dp + weight 1
+     so every row shares the widget height equally; the provider adds the pill cells
+     (widget_bad_cell) into grid_row,
+     each at width 0dp + weight 1 so the cells share the row width equally. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/grid_row"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="horizontal"
+    android:baselineAligned="false"
+    android:gravity="center_vertical" />

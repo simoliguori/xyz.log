@@ -2,14 +2,12 @@ package dev.simol.xyzlog.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
-import java.time.LocalDate
-import java.time.LocalTime
 
 /**
- * Reads and writes the three tracker markdown files inside the Obsidian vault
- * sul telefono, tramite Storage Access Framework. Scritture minime (una riga)
- * to reduce conflicts with Obsidian Sync.
+ * Reads and writes the vault on the phone through the Storage Access Framework.
+ * [TrackerStore] is the only caller for the three tracker files.
  */
 class VaultRepository(private val context: Context) {
 
@@ -23,9 +21,20 @@ class VaultRepository(private val context: Context) {
     private fun dataFolder(): DocumentFile? {
         var dir = treeRoot() ?: return null
         for (seg in prefs.folder.split('/').filter { it.isNotBlank() }) {
-            dir = dir.findFile(seg)?.takeIf { it.isDirectory } ?: return null
+            dir = child(dir, seg)?.takeIf { it.isDirectory } ?: return null
         }
         return dir
+    }
+
+    /** `findFile` asks for the name of every file in the folder, one at a time. The phone's
+        storage names documents by their path, so there the file can be asked for directly. */
+    private fun child(dir: DocumentFile, name: String): DocumentFile? {
+        if (dir.uri.authority == "com.android.externalstorage.documents") runCatching {
+            val id = DocumentsContract.getDocumentId(dir.uri)
+            val uri = DocumentsContract.buildDocumentUriUsingTree(dir.uri, if (id.endsWith(":")) id + name else "$id/$name")
+            DocumentFile.fromTreeUri(context, uri)?.takeIf { it.uri == uri && it.exists() }?.let { return it }
+        }
+        return dir.findFile(name)
     }
 
     /**
@@ -97,210 +106,51 @@ class VaultRepository(private val context: Context) {
         context.contentResolver.openOutputStream(f.uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
     }
 
-    private fun readFile(name: String): String? {
-        val file = dataFolder()?.findFile(name) ?: return null
-        return context.contentResolver.openInputStream(file.uri)
-            ?.use { it.readBytes().toString(Charsets.UTF_8) }
-    }
-
-    private fun writeFile(name: String, content: String) {
-        val file = dataFolder()?.findFile(name) ?: return
-        // "wt" truncates the file: without it, shorter content would leave a dirty tail
-        context.contentResolver.openOutputStream(file.uri, "wt")
-            ?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-    }
-
-    fun readData(): TrackerData {
-        // self-heal: if the stored folder no longer resolves to the data files
-        // (e.g. the user picked the vault root, or xyz.log moved), re-locate it.
-        if (prefs.treeUri != null && dataFolder()?.findFile(HABITS_FILE)?.isFile != true) {
-            locateDataFolder()?.let { prefs.folder = it; prefs.folderResolved = true }
-        }
-        val habitsContent = readFile(HABITS_FILE) ?: ""
-        val logContent = readFile(LOG_FILE) ?: ""
-        val todoContent = readFile(TODO_FILE) ?: ""
-        // cache the freshly-read raw files so the next launch can paint instantly
-        // from them while this (slow SAF) read runs again in the background
-        prefs.cacheHabits = habitsContent
-        prefs.cacheLog = logContent
-        prefs.cacheTodo = todoContent
-        return buildData(habitsContent, logContent, todoContent)
-    }
+    /* ---------------- the tracker files ---------------- */
 
     /**
-     * Parse the three tracker files from the last-read cache, without touching the
-     * (slow) Storage Access Framework — used to paint the previous state instantly
-     * on launch. Returns null if nothing has been cached yet.
+     * Direct URI of a path below the data folder. On the phone's own storage a document's
+     * id is its path, so there is no need to walk the tree with a query per folder.
      */
-    fun readCachedData(): TrackerData? {
-        val habitsContent = prefs.cacheHabits ?: return null
-        return buildData(habitsContent, prefs.cacheLog ?: "", prefs.cacheTodo ?: "")
+    fun directUri(vararg path: String): Uri? {
+        val tree = Uri.parse(prefs.treeUri ?: return null)
+        if (tree.authority != "com.android.externalstorage.documents") return null
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val rel = (prefs.folder.split('/') + path).filter { it.isNotBlank() }.joinToString("/")
+        val id = if (rel.isEmpty()) root else if (root.endsWith(":")) root + rel else "$root/$rel"
+        return DocumentsContract.buildDocumentUriUsingTree(tree, id)
     }
 
-    private fun buildData(habitsContent: String, logContent: String, todoContent: String): TrackerData {
-        // A bad habit can live either under the dedicated `badhabits:` key or
-        // inline under `habits:` with `bad: true`. Either way it belongs only in
-        // the bad-habits widget/page — never mixed into the main habit list — so
-        // split them here, once, for every consumer (widgets and the full app).
-        val allHabits = MarkdownParser.parseHabits(habitsContent)
-        val badFromKey = MarkdownParser.parseBadHabits(habitsContent)
-        val knownBadIds = badFromKey.map { it.id }.toSet()
-        return TrackerData(
-            habits = allHabits.filter { !it.bad },
-            categories = MarkdownParser.parseCategories(habitsContent),
-            log = MarkdownParser.parseLog(logContent),
-            todos = MarkdownParser.parseTodos(todoContent),
-            badHabits = badFromKey + allHabits.filter { it.bad && it.id !in knownBadIds },
-            lastEvent = MarkdownParser.parseLastEvents(logContent),
+    private fun uriOf(k: String): Uri? {
+        val name = fileName(k)
+        return directUri(name) ?: dataFolder()?.findFile(name)?.uri
+    }
+
+    /** A file's text, or null when it can't be read (missing file, moved vault). */
+    fun readOrNull(k: String): String? = runCatching {
+        context.contentResolver.openInputStream(uriOf(k) ?: return null)?.use { it.readBytes().toString(Charsets.UTF_8) }
+    }.getOrNull()
+
+    fun write(k: String, content: String): Boolean = runCatching {
+        // "wt" truncates: without it shorter content would leave the old tail behind
+        context.contentResolver.openOutputStream(uriOf(k) ?: return false, "wt")
+            ?.use { it.write(content.toByteArray(Charsets.UTF_8)) } != null
+    }.getOrDefault(false)
+
+    /** All three files, or null when the data folder isn't there any more. */
+    fun readAll(): Map<String, String>? {
+        var habits = readOrNull("habits")
+        if (habits == null && prefs.treeUri != null) {
+            // the folder may have been moved inside the vault: look for it once
+            val found = runCatching { locateDataFolder() }.getOrNull() ?: return null
+            prefs.folder = found
+            habits = readOrNull("habits") ?: return null
+        }
+        return mapOf(
+            "habits" to (habits ?: return null),
+            "log" to readOrNull("log").orEmpty(),
+            "todo" to readOrNull("todo").orEmpty(),
         )
-    }
-
-    /* ---------------- habits ---------------- */
-
-    fun toggleHabit(habitId: String, date: LocalDate) {
-        val content = readFile(LOG_FILE) ?: return
-        writeFile(LOG_FILE, MarkdownParser.toggleLog(content, date, habitId))
-    }
-
-    fun incrementHabit(habitId: String, date: LocalDate) {
-        val content = readFile(LOG_FILE) ?: return
-        writeFile(LOG_FILE, MarkdownParser.incrementLog(content, date, habitId))
-    }
-
-    fun decrementHabit(habitId: String, date: LocalDate) {
-        val content = readFile(LOG_FILE) ?: return
-        writeFile(LOG_FILE, MarkdownParser.decrementLog(content, date, habitId))
-    }
-
-    fun clearHabit(habitId: String, date: LocalDate) {
-        val content = readFile(LOG_FILE) ?: return
-        writeFile(LOG_FILE, MarkdownParser.clearLog(content, date, habitId))
-    }
-
-    /**
-     * Tap on the widget for a counter habit: countable → +1; goal-based → +1
-     * up to the goal, then reset (so it can be corrected from the widget too).
-     */
-    fun tapHabit(habitId: String, date: LocalDate) {
-        val habit = readData().habits.find { it.id == habitId } ?: run {
-            toggleHabit(habitId, date); return
-        }
-        val counts = MarkdownParser.parseLog(readFile(LOG_FILE) ?: "")[habitId] ?: emptyMap()
-        val countToday = counts[date] ?: 0
-        when {
-            habit.countable -> incrementHabit(habitId, date)
-            countToday >= habit.goal -> clearHabit(habitId, date)
-            else -> incrementHabit(habitId, date)
-        }
-    }
-
-    fun addHabit(name: String) {
-        val content = readFile(HABITS_FILE) ?: return
-        val existing = MarkdownParser.parseHabits(content).map { it.id }.toSet()
-        val base = MarkdownParser.slugifyHabitId(name)
-        var id = base
-        var n = 2
-        while (id in existing) id = "$base-${n++}"
-        writeFile(HABITS_FILE, MarkdownParser.addHabitToFrontmatter(content, id, name))
-    }
-
-    fun deleteHabit(id: String) {
-        val content = readFile(HABITS_FILE) ?: return
-        writeFile(HABITS_FILE, MarkdownParser.removeHabitFromFrontmatter(content, id))
-    }
-
-    fun setHabitFields(id: String, fields: Map<String, String>) {
-        val content = readFile(HABITS_FILE) ?: return
-        writeFile(HABITS_FILE, MarkdownParser.setHabitFieldsInFrontmatter(content, id, fields))
-    }
-
-    fun setHabitReminders(id: String, times: List<String>) {
-        val value = if (times.isEmpty()) "" else MarkdownParser.serializeTimeList(times)
-        setHabitFields(id, mapOf("reminders" to value))
-    }
-
-    /* ---------------- bad habits ---------------- */
-
-    /** Log one bad-habit occurrence now (timestamped), e.g. a cigarette. */
-    fun incrementBad(habitId: String, date: LocalDate = LocalDate.now()) {
-        val content = readFile(LOG_FILE) ?: return
-        val now = LocalTime.now()
-        val time = "%02d:%02d".format(now.hour, now.minute)
-        writeFile(LOG_FILE, MarkdownParser.appendEvent(content, date, habitId, time))
-    }
-
-    /** Undo the most recent occurrence of a bad habit on a given day. */
-    fun decrementBad(habitId: String, date: LocalDate = LocalDate.now()) {
-        val content = readFile(LOG_FILE) ?: return
-        writeFile(LOG_FILE, MarkdownParser.removeLastEvent(content, date, habitId))
-    }
-
-    fun addBadHabit(name: String) {
-        val content = readFile(HABITS_FILE) ?: return
-        val existing = (MarkdownParser.parseHabits(content) + MarkdownParser.parseBadHabits(content))
-            .map { it.id }.toSet()
-        val base = MarkdownParser.slugifyHabitId(name)
-        var id = base
-        var n = 2
-        while (id in existing) id = "$base-${n++}"
-        writeFile(HABITS_FILE, MarkdownParser.addHabitToFrontmatter(content, id, name, key = "badhabits"))
-    }
-
-    fun deleteBadHabit(id: String) {
-        val content = readFile(HABITS_FILE) ?: return
-        writeFile(HABITS_FILE, MarkdownParser.removeHabitFromFrontmatter(content, id, "badhabits"))
-    }
-
-    fun setBadHabitFields(id: String, fields: Map<String, String>) {
-        val content = readFile(HABITS_FILE) ?: return
-        writeFile(HABITS_FILE, MarkdownParser.setHabitFieldsInFrontmatter(content, id, fields, "badhabits"))
-    }
-
-    /* ---------------- tasks ---------------- */
-
-    fun toggleTodo(raw: String) {
-        val content = readFile(TODO_FILE) ?: return
-        writeFile(TODO_FILE, MarkdownParser.replaceLine(content, raw) {
-            MarkdownParser.toggleTodoLine(it, LocalDate.now())
-        })
-    }
-
-    fun deleteTodo(raw: String) {
-        val content = readFile(TODO_FILE) ?: return
-        writeFile(TODO_FILE, MarkdownParser.replaceLine(content, raw) { null })
-    }
-
-    fun addTodo(text: String, priority: TaskPriority, due: LocalDate?, time: String? = null) {
-        val content = readFile(TODO_FILE) ?: return
-        writeFile(TODO_FILE, MarkdownParser.appendLine(content, MarkdownParser.serializeTodo(text, priority, due, time)))
-    }
-
-    /* ---------------- raw file access (for the WebView UI) ----------------
-       The full app now runs the shared web UI inside a WebView; it does all
-       parsing and mutation in the TS core and hands us whole files to persist. */
-
-    /** The three tracker files as raw text; also refreshes the instant-paint cache. */
-    fun readRawFiles(): Triple<String, String, String> {
-        if (prefs.treeUri != null && dataFolder()?.findFile(HABITS_FILE)?.isFile != true) {
-            locateDataFolder()?.let { prefs.folder = it; prefs.folderResolved = true }
-        }
-        val h = readFile(HABITS_FILE) ?: ""
-        val l = readFile(LOG_FILE) ?: ""
-        val t = readFile(TODO_FILE) ?: ""
-        prefs.cacheHabits = h
-        prefs.cacheLog = l
-        prefs.cacheTodo = t
-        return Triple(h, l, t)
-    }
-
-    /** Overwrite one tracker file wholesale (the web UI sends the full new text). */
-    fun writeRawFile(which: String, content: String) {
-        val name = when (which) {
-            "habits" -> HABITS_FILE
-            "log" -> LOG_FILE
-            else -> TODO_FILE
-        }
-        writeFile(name, content)
     }
 
     /** Locate the data folder in the picked tree (relative path, or null). */
@@ -337,19 +187,23 @@ class VaultRepository(private val context: Context) {
         return "$ATTACH_DIR/${f.name ?: fname}"
     }
 
+    /** The file at a data-folder-relative attachment path. */
+    fun mediaFile(rel: String): DocumentFile? {
+        val parts = rel.split('/').filter { it.isNotBlank() }
+        if (parts.isEmpty()) return null
+        return parts.fold(dataFolder()) { dir, name -> dir?.let { child(it, name) } }
+    }
+
     /** A data: URL for a data-folder-relative attachment path (for in-app preview). */
     fun mediaSrc(rel: String): String {
-        var dir = dataFolder() ?: return ""
-        val parts = rel.split('/').filter { it.isNotBlank() }
-        if (parts.isEmpty()) return ""
-        for (seg in parts.dropLast(1)) {
-            dir = dir.findFile(seg)?.takeIf { it.isDirectory } ?: return ""
-        }
-        val file = dir.findFile(parts.last()) ?: return ""
+        val file = mediaFile(rel) ?: return ""
         val bytes = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() } ?: return ""
         val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
         return "data:${mimeOf(rel)};base64,$b64"
     }
+
+    /** The vault's name, when the linked folder is a whole vault. */
+    fun vaultName(): String? = treeRoot()?.takeIf { child(it, ".obsidian") != null }?.name
 
     /** Obsidian's configured accent (#rrggbb) from .obsidian/appearance.json, or null. */
     fun obsidianAccent(): String? {
@@ -386,6 +240,28 @@ class VaultRepository(private val context: Context) {
     }
 
     companion object {
+        fun fileName(k: String) = when (k) {
+            "habits" -> HABITS_FILE
+            "log" -> LOG_FILE
+            else -> TODO_FILE
+        }
+
+        fun buildData(habitsContent: String, logContent: String, todoContent: String): TrackerData {
+            // A bad habit can live under `badhabits:` or under `habits:` with `bad: true`.
+            // Either way it belongs only to the bad-habits surfaces.
+            val allHabits = MarkdownParser.parseHabits(habitsContent)
+            val badFromKey = MarkdownParser.parseBadHabits(habitsContent)
+            val knownBadIds = badFromKey.map { it.id }.toSet()
+            return TrackerData(
+                habits = allHabits.filter { !it.bad },
+                categories = MarkdownParser.parseCategories(habitsContent),
+                log = MarkdownParser.parseLog(logContent),
+                todos = MarkdownParser.parseTodos(todoContent),
+                badHabits = badFromKey + allHabits.filter { it.bad && it.id !in knownBadIds },
+                lastEvent = MarkdownParser.parseLastEvents(logContent),
+            )
+        }
+
         const val DATA_FOLDER = "xyz.log"
         const val HABITS_FILE = "Habits.md"
         const val LOG_FILE = "Habit Log.md"

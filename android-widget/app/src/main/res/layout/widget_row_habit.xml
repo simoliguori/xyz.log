@@ -1,45 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/row_root"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:paddingTop="2dp"
-    android:paddingBottom="2dp">
+    android:background="@drawable/widget_press"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:stateListAnimator="@animator/press_surface">
 
-    <TextView
-        android:id="@+id/row_box"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
-        android:gravity="center"
-        android:background="@drawable/count_box"
-        android:fontFamily="@font/roboto_mono"
-        android:text="✓"
-        android:textColor="@color/th_text"
-        android:textSize="11sp" />
+    <!-- a light crosses the row when it is ticked (widget_flipper) -->
+    <FrameLayout
+        android:id="@+id/sweep"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
-    <TextView
-        android:id="@+id/row_name"
-        android:layout_width="0dp"
+    <LinearLayout
+        android:id="@+id/line"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:layout_marginStart="9dp"
-        android:fontFamily="@font/roboto_mono"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="Habit"
-        android:textColor="@color/th_text"
-        android:textSize="12sp" />
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/row_meta"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:fontFamily="@font/roboto_mono"
-        android:textStyle="bold"
-        android:text=""
-        android:textColor="@color/th_accent_bright"
-        android:textSize="10sp" />
-</LinearLayout>
+        <!-- the box's tap area reaches the row's edge and the text -->
+        <FrameLayout
+            android:id="@+id/tick"
+            android:layout_width="32dp"
+            android:layout_height="16dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:contentDescription="Done"
+            android:paddingStart="5dp"
+            android:paddingEnd="9dp">
+
+            <ImageView
+                android:id="@+id/box"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:minHeight="16dp"
+                android:scaleType="center"
+                android:stateListAnimator="@animator/press_button" />
+
+            <!-- the box's animation after a tap (widget_flipper) -->
+            <FrameLayout
+                android:id="@+id/motion"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/name"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:shadowColor="#73000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="#ececee"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/meta"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginEnd="4dp"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:shadowColor="#73000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="#9a9aa0"
+            android:textSize="11sp" />
+
+        <ImageView
+            android:id="@+id/days"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="4dp"
+            android:importantForAccessibility="no"
+            android:scaleType="center"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/minus"
+            android:layout_width="26dp"
+            android:layout_height="wrap_content"
+            android:contentDescription="Remove one"
+            android:stateListAnimator="@animator/press_button"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="−"
+            android:shadowColor="#73000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="#9a9aa0"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

@@ -30,6 +30,8 @@ export default defineConfig({
 			input: {
 				main: resolve(here, "index.html"),
 				strip: resolve(here, "strip.html"),
+				// the settings, in a window of their own (desktop)
+				settings: resolve(here, "settings.html"),
 			},
 		},
 	},

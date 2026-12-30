@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A row under one that leaves: it comes up by its box's height (Rows.placed). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:fillAfter="true" android:interpolator="@interpolator/ease" android:shareInterpolator="true">
+    <translate android:duration="220" android:fromYDelta="100%" android:toYDelta="0" />
+</set>

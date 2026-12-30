@@ -1,4 +1,4 @@
-/* Todo & Habits — design token condivisi con l'app Android (design/tokens.json) */
+/* xyz.log — design token condivisi con l'app Android (design/system/tokens.json) */
 
 @import url("https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap");
 
@@ -16,7 +16,6 @@
 	--th-overdue: #c76a6a;
 	--th-prio-highest: #c76a6a;
 	--th-prio-high: #c98f5f;
-	--th-prio-medium: var(--th-accent-bright);
 	--th-prio-low: #6f8f7a;
 	--th-prio-lowest: #5d7264;
 	--th-mono: "Roboto Mono", var(--font-monospace), monospace;
@@ -127,13 +126,14 @@
 
 /* ---------- habits ---------- */
 
+/* a row like a task's: plain, on a ground of its own only while it is open */
 .th-habit {
-	background: var(--th-bg2);
-	border: 1px solid var(--background-modifier-border, var(--th-border));
-	border-radius: 5px;
-	padding: 3px 8px;
-	margin-bottom: 4px;
+	border-radius: 6px;
+	padding: 2px 8px;
+	margin-bottom: 2px;
 }
+.th-habit:hover,
+.th-habit:has(> .th-heatmap) { background: var(--th-bg2); }
 
 .th-habit-row {
 	display: flex;
@@ -199,32 +199,38 @@
 	outline-offset: 1px;
 }
 
+/* history: weekday names on the left, then a column of seven days per week. The weeks scroll
+   and always show whole: the frame is as wide as a round number of columns. */
 .th-heatmap {
+	--ring: 3px; /* room for the ring around today */
 	display: flex;
-	flex-direction: column;
-	align-items: flex-end; /* ancorata a destra: oggi a filo destro */
+	align-items: flex-end;
+	gap: 2px;
 	margin-top: 12px;
-	padding-top: 12px;
-	padding-bottom: 4px;
+	padding-top: 9px;
 	border-top: 1px solid var(--th-border);
+}
+.th-heatmap-days {
+	display: grid;
+	flex: none;
+	width: 18px;
+	text-align: right;
+	grid-auto-rows: 11px;
+	gap: 3px;
+	padding-bottom: var(--ring);
+	color: var(--th-muted);
+	font-size: 9px;
+	line-height: 11px;
+}
+.th-heatmap-scroll {
+	box-sizing: content-box;
+	flex: none;
+	width: calc(round(down, 100% - 20px - var(--ring), 14px) - 3px);
+	padding: var(--ring);
 	overflow-x: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--th-border) transparent;
+	scrollbar-width: none;
 }
-.th-heatmap::-webkit-scrollbar {
-	height: 6px;
-}
-.th-heatmap::-webkit-scrollbar-track {
-	background: transparent;
-}
-.th-heatmap::-webkit-scrollbar-thumb {
-	background: var(--th-border);
-	border-radius: 3px;
-}
-.th-heatmap::-webkit-scrollbar-thumb:hover {
-	background: var(--th-muted);
-}
-
+.th-heatmap-scroll::-webkit-scrollbar { display: none; }
 .th-heatmap-months {
 	display: flex;
 	gap: 3px;
@@ -356,6 +362,7 @@
 	border-radius: 999px;
 	padding: 1px 8px;
 	font-size: 0.9em;
+	letter-spacing: 0;
 }
 
 .th-todo-scroll {
@@ -366,7 +373,9 @@
 }
 
 .th-todo {
-	padding: 2px 8px;
+	--nest: 21px;
+	position: relative;
+	padding: 2px 8px 2px calc(8px + var(--level, 0) * var(--nest));
 	border-radius: 6px;
 	font-size: 0.75em;
 	line-height: 1.3;
@@ -374,12 +383,34 @@
 
 .th-todo-main {
 	display: flex;
-	align-items: center;
+	/* the box stays by the first line, where the branch of its subtasks starts */
+	align-items: flex-start;
 	gap: 7px;
 }
 
+/* the branch: down from the middle of a task's box, across to the box of each subtask */
+.th-branch {
+	position: absolute;
+	left: calc(8px + var(--at) * var(--nest) + 7.5px);
+	width: 1px;
+	background: color-mix(in srgb, var(--th-muted) 55%, transparent);
+	pointer-events: none;
+}
+.th-branch.is-through { top: 0; bottom: 0; }
+.th-branch.is-to { top: 0; height: 10px; }
+.th-branch.is-to::after {
+	content: "";
+	position: absolute;
+	left: 1px;
+	bottom: 0;
+	width: calc(var(--nest) - 9px);
+	height: 1px;
+	background: inherit;
+}
+.th-branch.is-from { top: 18px; bottom: 0; }
+
 .th-todo-desc {
-	margin: 1px 0 3px 25px;
+	margin: 1px 0 -1px 25px;
 	color: var(--th-muted);
 	font-size: 0.95em;
 	word-break: break-word;
@@ -536,7 +567,6 @@
 
 .th-prio-highest { background: var(--th-prio-highest); }
 .th-prio-high    { background: var(--th-prio-high); }
-.th-prio-medium  { background: var(--th-prio-medium); }
 .th-prio-low     { background: var(--th-prio-low); }
 .th-prio-lowest  { background: var(--th-prio-lowest); }
 
@@ -760,7 +790,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 4px 6px;
+	padding: 4px 8px;
 	color: var(--th-muted);
 }
 
@@ -798,9 +828,7 @@
 }
 
 .th-category-body {
-	margin-left: 13px;
-	border-left: 1px solid var(--th-border);
-	padding-left: 9px;
+	margin: 0;
 }
 
 /* ---------- dashboard layout ---------- */
@@ -1188,7 +1216,7 @@
 	overflow: visible;
 }
 
-.is-mobile .th-heatmap {
+.is-mobile .th-heatmap-scroll {
 	-webkit-overflow-scrolling: touch;
 }
 
@@ -1529,6 +1557,8 @@ ul.th-exportable:hover > .th-export-btn {
 /* ---------- category drag-reorder + icon edit ---------- */
 /* drag grip: subtle dots on the left of the category head */
 .th-cat-grip {
+	order: 1;
+	margin-left: auto;
 	color: var(--th-muted);
 	opacity: 0.45;
 	font-size: 13px;
@@ -1731,3 +1761,117 @@ ul.th-exportable:hover > .th-export-btn {
 	color: var(--th-muted);
 	opacity: 0.7;
 }
+
+/* ---- the screen that follows Obsidian Sync (syncscreen.ts): the app's own colours, not the theme's ---- */
+.th-sync {
+	position: fixed;
+	inset: 0;
+	z-index: 10000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding: 32px 28px calc(32px + env(safe-area-inset-bottom));
+	background: #161618;
+	color: #e3e3e5;
+	font-family: Roboto, system-ui, sans-serif;
+	text-align: center;
+	animation: th-sync-in .24s cubic-bezier(.22, 1, .36, 1);
+	transition: opacity .22s ease;
+}
+.th-sync.is-leaving { opacity: 0; pointer-events: none; }
+.th-sync-mark { width: 92px; height: 92px; margin-bottom: 30px; }
+.th-sync-mark svg { width: 100%; height: 100%; display: block; }
+.th-sync-title { font: 500 18px/1.4 "Roboto Mono", monospace; min-height: 1.4em; }
+.th-sync-detail { margin-top: 8px; min-height: 2.8em; max-width: 300px; font-size: 14px; line-height: 1.4; color: #8b8b91; overflow-wrap: anywhere; }
+.th-sync-bar { position: relative; width: min(240px, 70vw); height: 4px; margin: 16px 0 34px; border-radius: 4px; background: #2a2a2e; overflow: hidden; }
+.th-sync-bar > div { height: 100%; width: 34%; border-radius: 4px; background: #8d8fd0; animation: th-sync-run 1.3s ease-in-out infinite; }
+.th-sync-bar > .is-known { animation: none; transition: width .3s cubic-bezier(.22, 1, .36, 1); }
+.th-sync-foot { display: flex; gap: 10px; min-height: 48px; }
+.th-sync .th-sync-key {
+	height: 48px;
+	padding: 0 20px;
+	border: 1px solid #333338;
+	border-radius: 12px;
+	background: #222226;
+	color: #e3e3e5;
+	font: 14.5px Roboto, system-ui, sans-serif;
+	box-shadow: none;
+}
+.th-sync .th-sync-key.is-strong { background: #5c5c62; border-color: #5c5c62; }
+.th-sync:is([data-step="paused"], [data-step="error"], [data-step="off"]) .th-sync-mark { opacity: .5; }
+.th-sync:is([data-step="paused"], [data-step="error"], [data-step="off"]) .th-sync-bar { visibility: hidden; }
+@keyframes th-sync-in { from { opacity: 0; } }
+@keyframes th-sync-run { from { translate: -110% 0; } to { translate: 310% 0; } }
+@media (prefers-reduced-motion: reduce) { .th-sync-bar > div { animation: none !important; } }
+
+/* ---------- pinned tasks: before everything, put in order by dragging ---------- */
+.th-group-pinned {
+	padding: 8px 0 6px;
+	margin-bottom: 12px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--th-text) 6%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--th-text) 9%, transparent);
+}
+.th-group-pinned > .th-group-title { color: var(--th-text); font-weight: 700; padding: 0 6px; }
+.th-group-pin { display: inline-flex; transform: rotate(35deg); }
+.th-group-pin svg { width: 13px; height: 13px; fill: currentColor; }
+.th-pin-block { border-radius: 8px; }
+.th-pin-block.is-orderable { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* its handle, the categories' own, in line with the title */
+.th-pin-grip {
+	flex: none;
+	align-self: flex-start;
+	width: 14px;
+	margin-left: 1px;
+	color: var(--th-muted);
+	opacity: 0.45;
+	font-size: 13px;
+	line-height: 16px;
+	letter-spacing: -1px;
+	text-align: right;
+	cursor: grab;
+	touch-action: none;
+	transition: opacity 0.14s ease;
+}
+.th-pin-block:hover .th-pin-grip { opacity: 0.85; }
+.th-pin-block.is-ordering { position: relative; transition: transform .17s cubic-bezier(.2, 0, 0, 1); }
+.th-pin-block.is-lifted {
+	z-index: 3;
+	transition: box-shadow .15s ease, background .15s ease;
+	background: var(--th-surface);
+	box-shadow: 0 0 0 1px var(--th-border), 0 10px 26px rgba(0, 0, 0, .45);
+	cursor: grabbing;
+}
+
+/* edit window: pin key beside the title, description under the text */
+.th-tm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.th-tm-head .th-tm-title { flex: 1; margin: 0; }
+.th-tm-head .th-tm-key { width: 34px; height: 34px; padding: 0; border-radius: 9px; box-shadow: none; border: 1px solid var(--th-border); background: var(--th-surface); color: var(--th-text); }
+.th-tm-head .th-tm-key.is-set { background: var(--th-accent); border-color: var(--th-accent); }
+.th-tm-head .th-tm-key svg { width: 16px; height: 16px; }
+.th-tm-notes { display: block; width: 100%; margin-top: 8px; min-height: 52px; max-height: 160px; resize: vertical; }
+
+.th-rem-row { display: flex; gap: 8px; margin-top: 14px; }
+
+/* ---------- habits: the day they are ticked on (the app's .xl-day) ---------- */
+.th-section-head { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; border-bottom: 1px solid var(--th-border); }
+.th-section-head > .th-section-title { flex: 1; min-width: 0; margin: 0; border: none; }
+.th-day { display: inline-flex; align-items: center; flex: none; height: 20px; margin-bottom: 3px; border-radius: 6px; transition: background .2s ease; }
+.th-root .th-day button { display: inline-flex; align-items: center; justify-content: center; height: 100%; min-height: 0; padding: 0; border: none; border-radius: 6px; background: none; box-shadow: none; color: var(--th-muted); cursor: pointer; }
+.th-root .th-day .th-day-key { width: 22px; }
+.th-day-key svg { width: 14px; height: 14px; }
+.th-root .th-day .th-day-key:hover:not(:disabled) { color: var(--th-text); background: var(--th-surface); }
+.th-root .th-day .th-day-key:disabled { opacity: .3; cursor: default; }
+.th-root .th-day .th-day-name { min-width: 66px; padding: 0 2px; font-size: 0.72em; white-space: nowrap; overflow: hidden; }
+.th-root .th-day .th-day-name:disabled { opacity: 1; cursor: default; }
+.th-day.is-past { background: var(--th-accent); }
+.th-root .th-day.is-past button { color: var(--text-on-accent, #fff); }
+.th-day-back { animation: th-day-in .26s ease both; --from: -14px; }
+.th-day-on { animation: th-day-in .26s ease both; --from: 14px; }
+@keyframes th-day-in { from { opacity: 0; transform: translateX(var(--from)); } }
+.th-dot.is-now, .th-cell.is-now { outline: 1px solid color-mix(in srgb, var(--th-muted) 75%, transparent); outline-offset: 1px; }
+.th-heatmap-grid .th-cell:not(.is-future) { cursor: pointer; }
+.is-phone .th-day { height: 34px; }
+.is-phone .th-root .th-day .th-day-key { width: 40px; }
+@media (prefers-reduced-motion: reduce) { .th-day-back, .th-day-on { animation: none; } }

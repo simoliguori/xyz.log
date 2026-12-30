@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tasks page while it slides away: the rows in sight, in plain boxes. A list would not
+     come with its rows in here. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:baselineAligned="false"
+    android:orientation="horizontal"
+    android:paddingStart="10dp"
+    android:paddingTop="1dp"
+    android:paddingEnd="8dp">
+
+    <LinearLayout
+        android:id="@+id/list_a"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:orientation="vertical" />
+</LinearLayout>

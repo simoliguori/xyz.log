@@ -1,0 +1,11 @@
+<!-- @dsCard group="Righe" height=190 subtitle="Una volta al giorno, più volte, contatore" -->
+<!doctype html><html><head><meta charset="utf-8"><style>body{padding:20px 26px}main{max-width:430px}</style></head><body><main id="m"></main>
+<script>
+XyzLog.installPress();
+const H=[{n:"Meditazione",goal:1,c:1,s:3,w:[0,0,1,0,1,1]},{n:"Vitamins",goal:2,c:1,s:1,w:[0,1,0,1,1,1]},{n:"Magnesium",goal:3,c:0,s:0,w:[1,1,0,0,1,0]},{n:"Lettura",goal:1,c:0,s:0,w:[0,0,0,1,0,0]}];
+function box(h){if(h.goal<2)return`<button class="xl-check${h.c?" is-done":""}" aria-label="${h.n}"></button>`;return h.c>=h.goal?`<button class="xl-count is-done" aria-label="${h.n}"></button>`:`<button class="xl-count xl-count-slice" style="${XyzLog.sliceStyle(h.c,h.goal)}" aria-label="${h.n} ${h.c} di ${h.goal}"></button>`}
+function draw(tick){m.innerHTML=H.map((h,i)=>`<div class="xl-habit${h.c>=h.goal?" is-done":""}"><div class="xl-habit-row" data-i="${i}">${box(h)}<span class="xl-habit-name">${h.n}</span>${h.s?`<span class="xl-streak">${h.s}×</span>`:""}<div class="xl-strip">${h.w.map(d=>`<div class="xl-dot${d?" is-done":""}"></div>`).join("")}<div class="xl-dot is-today${h.c>=h.goal?" is-done":""}"></div></div></div></div>`).join("");
+m.querySelectorAll(".xl-habit-row").forEach(r=>{const h=H[r.dataset.i],b=r.firstElementChild;if(tick==r.dataset.i){b.classList.add("xl-checking");XyzLog.celebrate(b,r.parentElement)}
+b.onclick=()=>{const full=h.c>=h.goal;h.c=full?0:h.c+1;XyzLog.playTone(full?"uncomplete":"complete");if(!full&&h.c<h.goal){XyzLog.tickSlice(b,h.c-1,h.goal);setTimeout(()=>draw(-1),440)}else draw(!full?r.dataset.i:-1)}})}
+draw(-1);
+</script></body></html>

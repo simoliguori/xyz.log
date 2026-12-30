@@ -1,5 +1,6 @@
 package dev.simol.xyzlog.web
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -7,9 +8,13 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import dev.simol.xyzlog.data.Prefs
+import dev.simol.xyzlog.data.TrackerStore
 import dev.simol.xyzlog.data.VaultRepository
+import dev.simol.xyzlog.link.LinkService
 import dev.simol.xyzlog.notify.NotificationScheduler
 import dev.simol.xyzlog.notify.Notifications
+import dev.simol.xyzlog.widget.WidgetSettingsActivity
+import dev.simol.xyzlog.widget.WidgetSound
 import dev.simol.xyzlog.widget.Widgets
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,6 +48,13 @@ class WebBridge(
     private val io = Executors.newCachedThreadPool()
     private var pendingPick: String? = null
 
+    /** where to open: asked for by the widget, taken by the page once */
+    @Volatile var openOn = ""
+
+    /** The UI's sounds (`tones.ts`), see [WidgetSound]. */
+    @JavascriptInterface
+    fun playTone(name: String) = WidgetSound.play(context, name)
+
     @JavascriptInterface
     fun call(reqId: String, method: String, argsJson: String) {
         io.execute {
@@ -57,14 +69,17 @@ class WebBridge(
     private fun dispatch(reqId: String, method: String, args: JSONArray) {
         when (method) {
             "readFiles" -> {
-                val (h, l, t) = repo.readRawFiles()
-                resolveRaw(reqId, JSONObject().put("habits", h).put("log", l).put("todo", t).toString())
+                // memory is what the last tap or sync left; the disk is re-read right after
+                // and pushed as `files-changed` if it differs
+                if (TrackerStore.raw(context, "habits").isEmpty()) TrackerStore.reload(context)
+                else TrackerStore.reloadAsync(context)
+                val o = JSONObject()
+                for (k in TrackerStore.KEYS) o.put(k, TrackerStore.raw(context, k))
+                resolveRaw(reqId, o.toString())
             }
             "writeFile" -> {
-                repo.writeRawFile(args.getString(0), args.getString(1))
-                Widgets.refreshAll(context)
-                NotificationScheduler.scheduleNext(context)
-                resolveNull(reqId)
+                val base = if (args.isNull(2)) null else args.getString(2)
+                resolveStr(reqId, TrackerStore.save(context, args.getString(0), args.getString(1), base))
             }
             "attachMedia" -> {
                 val bytes = Base64.decode(args.getString(1), Base64.DEFAULT)
@@ -95,8 +110,8 @@ class WebBridge(
                 // mirror the few settings the native widget / scheduler also read
                 prefs.dayEnd = cfg.optString("dayEnd", "00:00")
                 prefs.notificationsEnabled = cfg.optBoolean("notifications", true)
-                cfg.optString("accent", "").takeIf { it.startsWith("#") }?.let { prefs.accentHex = it }
                 NotificationScheduler.scheduleNext(context)
+                Widgets.refreshAll(context)
                 resolveNull(reqId)
             }
             "pickFolder" -> {
@@ -115,6 +130,32 @@ class WebBridge(
                 val arr = args.optJSONArray(0) ?: JSONArray()
                 if (arr.length() == 0) NotificationScheduler.cancel(context)
                 else NotificationScheduler.scheduleNext(context)
+                resolveNull(reqId)
+            }
+            "vaultReachable" -> resolveRaw(reqId, TrackerStore.reachable.toString())
+            "linkStatus" -> resolveRaw(reqId, LinkService.status(context).toString())
+            "linkEnable" -> {
+                LinkService.setEnabled(context, args.getBoolean(0))
+                resolveRaw(reqId, LinkService.status(context).toString())
+            }
+            "openPage" -> resolveStr(reqId, openOn.also { openOn = "" })
+            "widgetSettings" -> {
+                // over the home screen, not over the app: the widgets themselves show each change.
+                // The launcher draws them again only once it has been in front: the app steps back,
+                // and the sheet opens a moment later. Android lets an app that is no longer in sight
+                // do that only just after one of its screens closed: the first, unseen, is for this.
+                val sheet = Intent(context, WidgetSettingsActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                context.startActivity(Intent(sheet).putExtra(WidgetSettingsActivity.UNSEEN, true))
+                webView.postDelayed({ (context as? Activity)?.moveTaskToBack(true) }, 60)
+                webView.postDelayed({ context.startActivity(sheet) }, 700)
+                resolveNull(reqId)
+            }
+            "obsidianSync" -> {
+                // the vault by its name, when the linked folder is the vault itself; else the last one used
+                val vault = repo.vaultName()
+                // the time tells one request from the next, if Obsidian starts before the plugin can answer
+                openExternal(Uri.parse("obsidian://xyzlog-sync?t=" + System.currentTimeMillis() + if (vault == null) "" else "&vault=" + Uri.encode(vault)))
                 resolveNull(reqId)
             }
             "notify" -> {

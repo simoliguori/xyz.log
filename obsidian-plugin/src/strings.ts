@@ -28,6 +28,10 @@ const S = {
 	noHabits: { en: "No habits yet. Add one above.", it: "Nessuna abitudine. Aggiungila qui sopra." },
 	noHabitsShort: { en: "No habits.", it: "Nessuna abitudine." },
 	allDone: { en: "All done ✨", it: "Tutto fatto ✨" },
+	pinned: { en: "Pinned", it: "Fissate" },
+	pinTask: { en: "Pin to top", it: "Fissa in alto" },
+	unpinTask: { en: "Unpin", it: "Togli dalle fissate" },
+	description: { en: "Description…", it: "Descrizione…" },
 	overdue: { en: "Overdue", it: "In ritardo" },
 	next7: { en: "Next 7 days", it: "Prossimi 7 giorni" },
 	later: { en: "Later", it: "Più avanti" },
@@ -55,13 +59,17 @@ const S = {
 	freeCount: { en: "Free count (unlimited)", it: "Conteggio libero (infinito)" },
 	cadence: { en: "Every N days", it: "Ogni N giorni" },
 	reminders: { en: "Reminders", it: "Promemoria" },
+	dayBefore: { en: "Day before", it: "Giorno prima" },
+	dayAfter: { en: "Day after", it: "Giorno dopo" },
+	yesterday: { en: "Yesterday", it: "Ieri" },
+	backToToday: { en: "Back to today", it: "Torna a oggi" },
+	addReminder: { en: "Add a reminder", it: "Aggiungi promemoria" },
 	dueDate: { en: "Due date", it: "Scadenza" },
 	inbox: { en: "Inbox", it: "Inbox" },
 	// priorities
 	prioHighest: { en: "highest", it: "massima" },
 	prioHigh: { en: "high", it: "alta" },
-	prioMedium: { en: "medium", it: "media" },
-	prioNone: { en: "normal", it: "normale" },
+	prioNone: { en: "none", it: "nessuna" },
 	prioLow: { en: "low", it: "bassa" },
 	prioLowest: { en: "lowest", it: "minima" },
 	// settings
@@ -77,10 +85,15 @@ const S = {
 	},
 	setLangName: { en: "Language", it: "Lingua" },
 	setLangDesc: { en: "Interface language.", it: "Lingua dell'interfaccia." },
-	setOverdueName: { en: "Overdue tasks on top", it: "Attività in ritardo in cima" },
-	setOverdueDesc: {
-		en: "Pin overdue tasks into a block above everything else in the task list.",
-		it: "Fissa le attività in ritardo in un blocco sopra tutto il resto nella lista.",
+	setOverdueName: { en: "Overdue tasks", it: "Attività in ritardo" },
+	setOverdueDesc: { en: "Where they are in the task list.", it: "Dove stanno nella lista." },
+	overdueTop: { en: "Above everything", it: "Sopra tutto" },
+	overdueToday: { en: "Together with today", it: "Insieme a oggi" },
+	overdueLast: { en: "After today and upcoming", it: "Dopo oggi e le prossime" },
+	setOverdueNewestName: { en: "Latest overdue first", it: "In ritardo: prima le recenti" },
+	setOverdueNewestDesc: {
+		en: "Among the overdue tasks, the ones missed last come first.",
+		it: "Tra le attività in ritardo, prima quelle scadute da poco.",
 	},
 	setDayEndName: { en: "End of day", it: "Fine giornata" },
 	setDayEndDesc: {
@@ -96,10 +109,12 @@ const S = {
 	},
 	importButton: { en: "Choose CSV…", it: "Scegli CSV…" },
 	importTickTickTitle: { en: "Import from TickTick", it: "Importa da TickTick" },
-	importTickTickHelp: {
-		en: "In TickTick: Settings → Backup → download the CSV, then pick it here. Tasks are added to Todo.md, grouped by list; your habits are untouched.",
-		it: "In TickTick: Impostazioni → Backup → scarica il CSV, poi selezionalo qui. Le attività vengono aggiunte a Todo.md, raggruppate per lista; le abitudini non vengono toccate.",
-	},
+	importGet: { en: "1 · Download the backup", it: "1 · Scarica il backup" },
+	importWhere: { en: "Where to find it, in TickTick's help →", it: "Dove si trova, dalla guida di TickTick →" },
+	importHere: { en: "2 · Import it here", it: "2 · Importalo qui" },
+	importOnlyNew: { en: "Tasks that are already in xyz.log are not added twice.", it: "Le attività che sono già in xyz.log non vengono aggiunte due volte." },
+	importRest: { en: "3 · Finish by hand", it: "3 · Completa a mano" },
+	importNotes: { en: "Notes", it: "Note" },
 	importAction: { en: "Import", it: "Importa" },
 	importNothing: {
 		en: "No tasks found. Make sure it's a TickTick backup CSV.",
@@ -117,6 +132,23 @@ const S = {
 		it: "Queste task sono già in xyz.log.",
 	},
 	openNote: { en: "Open the note", it: "Apri la nota" },
+	// the screen that follows Obsidian Sync
+	syncNow: { en: "Sync now", it: "Sincronizza ora" },
+	syncBack: { en: "Back to xyz.log", it: "Torna a xyz.log" },
+	syncClose: { en: "Close", it: "Chiudi" },
+	syncStarting: { en: "Starting…", it: "Avvio…" },
+	syncConnecting: { en: "Connecting to Obsidian Sync…", it: "Connessione a Obsidian Sync…" },
+	syncIndexing: { en: "Obsidian is going through the vault", it: "Obsidian sta rileggendo il vault" },
+	syncChecking: { en: "Looking for changes…", it: "Cerco le modifiche…" },
+	syncSending: { en: "Sending your changes…", it: "Invio le tue modifiche…" },
+	syncDone: { en: "Everything is up to date", it: "Tutto aggiornato" },
+	syncPaused: { en: "Obsidian Sync is paused", it: "Obsidian Sync è in pausa" },
+	syncResume: { en: "Resume", it: "Riprendi" },
+	syncError: { en: "Obsidian Sync couldn't finish", it: "Obsidian Sync non ce l'ha fatta" },
+	syncNoAnswer: { en: "No answer from the server. Is the phone online?", it: "Il server non risponde. Il telefono è online?" },
+	syncRetry: { en: "Try again", it: "Riprova" },
+	syncOff: { en: "Obsidian Sync isn't on in this vault", it: "Obsidian Sync non è attivo in questo vault" },
+	syncOffHint: { en: "Turn it on in Obsidian: Settings → Core plugins → Sync, then choose the remote vault.", it: "Attivalo in Obsidian: Impostazioni → Plugin principali → Sync, poi scegli il vault remoto." },
 } as const;
 
 export function t(key: keyof typeof S): string {
@@ -126,7 +158,6 @@ export function t(key: keyof typeof S): string {
 const PRIO_KEY: Record<Priority, keyof typeof S> = {
 	[Priority.Highest]: "prioHighest",
 	[Priority.High]: "prioHigh",
-	[Priority.Medium]: "prioMedium",
 	[Priority.None]: "prioNone",
 	[Priority.Low]: "prioLow",
 	[Priority.Lowest]: "prioLowest",
@@ -137,6 +168,7 @@ export function prioLabel(p: Priority): string {
 
 /** Parameterized strings. */
 export const tf = {
+	syncReceiving: (n: number) => (LANG === "it" ? (n === 1 ? "Ricevo 1 file…" : `Ricevo ${n} file…`) : n === 1 ? "Receiving 1 file…" : `Receiving ${n} files…`),
 	iconsCount: (n: number) => (LANG === "it" ? `${n} icone` : `${n} icons`),
 	heatmapCaption: (done: number, weeks: number) =>
 		LANG === "it"

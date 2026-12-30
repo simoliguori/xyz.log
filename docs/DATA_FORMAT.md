@@ -49,14 +49,15 @@ Rules:
   (`0` = open-ended).
 - `reminders`: optional inline list of daily reminder times, `["HH:mm", …]` (e.g.
   `reminders: ["09:00", "21:00"]`). The always-on clients (Windows widget, Android app)
-  fire one notification per time, every day. Empty/absent = no reminder.
+  fire one notification per time, every day. Empty/absent = no reminder. They don't change the
+  `goal`.
 - Frontmatter order is the display order.
 
 Example of a habit taken twice a day with reminders:
 
 ```yaml
-- id: lamictal
-  name: Lamictal
+- id: vitamins
+  name: Vitamins
   icon: lucide-pill
   goal: 2
   reminders: ["09:00", "21:00"]
@@ -68,6 +69,8 @@ A parallel list giving a **name** to a group of habits that share an icon:
 
 - `icon`: the shared icon.
 - `name`: label shown above the group (editable by clicking it in the UI).
+- The icon is what ties a habit to its category, so two categories never share one. A named
+  category exists even while no habit is in it.
 
 ### `badhabits:` (optional)
 
@@ -86,9 +89,19 @@ badhabits:
 
 - Each occurrence is logged (see below) with a **timestamp**, so clients can show a
   live **"time since last"** counter and **today's count**.
-- `limit`: optional. When today's count exceeds it, clients flag the habit (red).
+- `limit`: optional. When today's count reaches it, clients flag the habit (red).
 - Bad habits never appear in the normal habit list; they have their own surfaces
   (the desktop *bad-habits strip* and the Android *bad-habits widget*).
+
+### `link:` (optional, written by the apps)
+
+```yaml
+link: 0123456789abcdef0123456789abcdef
+```
+
+The key of the direct PC <-> phone channel (see *Concurrency and sync*). The first app that
+finds no key adds it; the vault's sync takes it to the other device. If a merge ever leaves
+two, the smallest wins. Delete the line to get a new key; don't publish the file with it.
 
 ## 2. `Habit Log.md` — history
 
@@ -120,7 +133,7 @@ optional descriptions.
 ## Inbox
 
 - [ ] Buy the gift 📅 2026-07-05 ⏫
-- [ ] Call the dentist 🔼
+- [ ] Call the dentist ⏫
 
 ## ideas
 
@@ -141,6 +154,8 @@ Structure:
 - `- [ ]` / `- [x]` → a task.
 - **Indented, non-task lines** right under a task → its **description** (joined). It may
   contain markdown links `[text](url)` and bare URLs, which are rendered clickable.
+- **Indented `- [ ]` lines** under a task → its **subtasks**, at any depth (one tab per level).
+  Ticking a task ticks the open ones under it.
 
 ### Tasks exported from a note
 
@@ -171,12 +186,14 @@ Task fields (all optional, any order after the text):
 |---|---|---|
 | Due date | `📅 YYYY-MM-DD` | |
 | Time | `⏰ HH:mm` | event time; with a due date it schedules a reminder notification |
-| Priority | `🔺` highest, `⏫` high, `🔼` medium, `🔽` low, `⏬` lowest | absent = normal |
+| Pinned | `📌` or `📌N` | shown in a group of its own above all others; `N` is its place there, written when they are put in order by hand |
+| Priority | `🔺` highest, `⏫` high, `🔽` low, `⏬` lowest | absent = none; Obsidian Tasks' `🔼` (medium) reads as none |
 | Done | `✅ YYYY-MM-DD` | added automatically when checked |
 | Tag | `#tag` | shown inline |
 
-Grouping by date puts events with a **future (or today's) date above overdue/missed
-ones**, with undated tasks last.
+Grouping by date puts **pinned tasks first**, then the ones for **today and later, then the
+overdue ones** (the latest first), with undated tasks last. Every app can put the overdue ones
+on top instead, or mix them with the others.
 
 Rules:
 - Completing = `- [ ]` → `- [x]` + ` ✅ <today>` appended.
@@ -189,6 +206,24 @@ Rules:
 - Both clients write with **minimal line-based edits** (add/remove/replace a single line)
   to reduce Obsidian Sync conflicts.
 - Independent line-based formats make merges almost always painless.
+- The Windows and Android apps save with a **three-way merge**: if the file changed since the
+  app read it, both changes are kept (`packages/core/test/fixtures/merge.json` holds the
+  cases that both implementations must pass).
+- An empty or missing file never replaces a good one.
+
+**Instant sync.** While the PC app runs and both devices are on the same Wi-Fi, they also
+exchange changes directly (encrypted, port 47821, the PC dials the phone). There is nothing
+to set up, and the files stay the only source of truth: away from home, or with the PC off,
+changes travel with the vault's own sync, as before.
+
+What to expect from each vault sync:
+
+| Sync | On the phone | Conflicts |
+|---|---|---|
+| Obsidian Sync | only while Obsidian is **open in the foreground** (Android freezes it otherwise) | merged by Obsidian |
+| git (Obsidian Git) | at each pull/commit | conflict markers are resolved by the apps, keeping both sides |
+| Dropbox and similar | when its client or plugin runs | `conflicted copy` files are folded in by the apps |
+| Syncthing | in the background, within seconds | `.sync-conflict-` files are folded in by the apps |
 
 > Keep parsing logic in sync across all parsers and this spec. The canonical
 > implementation is **`packages/core`** (TypeScript), reused by the Windows widget; the

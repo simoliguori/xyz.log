@@ -34,7 +34,6 @@ data class Category(
 enum class TaskPriority(val emoji: String, val label: String) {
     HIGHEST("🔺", "massima"),
     HIGH("⏫", "alta"),
-    MEDIUM("🔼", "media"),
     NONE("", "normale"),
     LOW("🔽", "bassa"),
     LOWEST("⏬", "minima"),
@@ -57,6 +56,10 @@ data class Todo(
     val source: String? = null,
     /** nesting level from the line's indentation (0 = top-level, 1+ = subtask) */
     val depth: Int = 0,
+    /** kept on top, in the group of its own (📌) */
+    val pinned: Boolean = false,
+    /** its place among the pinned ones, from 1; 0: not put in order by hand yet */
+    val pinOrder: Int = 0,
 )
 
 /** Open tasks exported from one note (mirror of core::SourceGroup). */

@@ -1,10 +1,17 @@
-import { debounce, Editor, MarkdownPostProcessorContext, MarkdownRenderChild, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
+import { Platform, debounce, Editor, MarkdownPostProcessorContext, MarkdownRenderChild, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { exportEditorExtension, exportPostProcessor } from "./export";
 import { TrackerRenderer, RenderOptions } from "./renderer";
 import { DEFAULT_SETTINGS, TrackerSettings, TrackerSettingTab } from "./settings";
 import { Store } from "./store";
 import { setLang, t, tf } from "./strings";
+import { SyncScreen } from "./syncscreen";
 import { TrackerView, VIEW_TYPE } from "./view";
+
+/** The link that Obsidian's Android app was last opened with. */
+async function launchLink(): Promise<string> {
+	const shell = (window as unknown as { Capacitor?: { Plugins?: { App?: { getLaunchUrl?(): Promise<{ url?: string } | undefined> } } } }).Capacitor;
+	return (await shell?.Plugins?.App?.getLaunchUrl?.().catch(() => undefined))?.url ?? "";
+}
 
 export default class XyzlogPlugin extends Plugin {
 	settings: TrackerSettings;
@@ -25,6 +32,24 @@ export default class XyzlogPlugin extends Plugin {
 			name: t("openTracker"),
 			callback: () => void this.activateView(),
 		});
+
+		// "Sync" in the phone app comes here; the command does the same from inside Obsidian
+		const followSync = (back: boolean) => SyncScreen.open(this.app, [this.store.habitsPath, this.store.logPath, this.store.todoPath], back);
+		const answered = "xyzlog-sync-answered";
+		this.registerObsidianProtocolHandler("xyzlog-sync", ({ t }) => {
+			this.app.saveLocalStorage(answered, t);
+			followSync(true);
+		});
+		// a link that starts Obsidian may come before this plugin is up (slow phone, plugins loaded
+		// late on purpose): it is still there to be read
+		if (Platform.isAndroidApp) void launchLink().then((url) => {
+			const asked = /^obsidian:\/\/xyzlog-sync\/?\?(?:.*&)?t=(\d+)/.exec(url)?.[1];
+			if (!asked || asked === this.app.loadLocalStorage(answered) || Date.now() - Number(asked) > 120_000) return;
+			this.app.saveLocalStorage(answered, asked);
+			followSync(true);
+		});
+		this.addCommand({ id: "sync-now", name: t("syncNow"), callback: () => followSync(false) });
+		this.register(() => SyncScreen.dismiss());
 
 		// one command per block, found in the palette as "xyz.log - …"
 		const blocks: [string, string, string][] = [
@@ -64,7 +89,7 @@ export default class XyzlogPlugin extends Plugin {
 		this.addSettingTab(new TrackerSettingTab(this.app, this));
 
 		// ```xyz.log``` block, embeddable in any note
-		// (backwards-compatible aliases: `xyzlog` and the legacy `todo-habits`)
+		// (`xyzlog` works too)
 		const blockHandler = (source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
 			const opts = parseEmbedOptions(source);
 			el.addClass("th-embed");
@@ -83,7 +108,7 @@ export default class XyzlogPlugin extends Plugin {
 
 			void renderer.render();
 		};
-		for (const lang of ["xyz.log", "xyzlog", "todo-habits"]) {
+		for (const lang of ["xyz.log", "xyzlog"]) {
 			this.registerMarkdownCodeBlockProcessor(lang, blockHandler);
 		}
 

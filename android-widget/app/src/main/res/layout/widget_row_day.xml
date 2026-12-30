@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Over the habits: the day they are about, one back, one on. It keeps to the left: the small "+"
+     of a widget without its bar is in the right corner. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/row"
+    android:layout_width="match_parent"
+    android:layout_height="26dp">
+
+    <LinearLayout
+        android:id="@+id/line"
+        android:layout_width="wrap_content"
+        android:layout_height="22dp"
+        android:layout_marginStart="2dp"
+        android:background="@drawable/day_today"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/back"
+            android:layout_width="30dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_press"
+            android:contentDescription="Day before"
+            android:scaleType="center"
+            android:stateListAnimator="@animator/press_button" />
+
+        <TextView
+            android:id="@+id/name"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_press"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:minWidth="58dp"
+            android:textColor="#9a9aa0"
+            android:textSize="11.5sp" />
+
+        <ImageView
+            android:id="@+id/on"
+            android:layout_width="30dp"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_press"
+            android:contentDescription="Day after"
+            android:scaleType="center"
+            android:stateListAnimator="@animator/press_button" />
+    </LinearLayout>
+</FrameLayout>
