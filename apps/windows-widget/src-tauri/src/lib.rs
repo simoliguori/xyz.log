@@ -141,6 +141,29 @@ fn link_enable(app: AppHandle, link: State<Arc<link::Link>>, on: bool) -> link::
     link.current()
 }
 
+/// Tell the page when the mouse comes to the window's top edge and when it goes: the top bar
+/// opens there too, but the page gets no mouse events on the border that resizes the window.
+fn watch_top_edge(window: WebviewWindow) {
+    std::thread::spawn(move || {
+        let mut was = false;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let is = gadget::mouse_on_top_edge(&window);
+            if is != was {
+                was = is;
+                let _ = window.emit("top-edge", is);
+            }
+        }
+    });
+}
+
+/// `inside` and `above` the window's top edge, in the page's own pixels.
+#[tauri::command]
+fn mouse_near_top(window: WebviewWindow, inside: f64, above: f64) -> bool {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    gadget::mouse_near_top(&window, (inside * scale).round() as i32, (above * scale).round() as i32)
+}
+
 /// Show a code that a phone without the vault can be linked with.
 #[tauri::command]
 fn pair_start(app: AppHandle, state: State<AppState>, link: State<Arc<link::Link>>) -> Result<link::LinkStatus, String> {
@@ -595,6 +618,7 @@ pub fn run() {
             write_file,
             link_status,
             link_enable,
+            mouse_near_top,
             pair_start,
             pair_stop,
             leave_vault,
@@ -644,6 +668,7 @@ pub fn run() {
                 } else {
                     let _ = window.set_always_on_bottom(false);
                 }
+                watch_top_edge(window.clone());
                 // The widget lives in the tray: a close request (Alt+F4, or a
                 // programmatic close) must hide it, never quit. Quit is tray → "Quit".
                 let close_handle = window.app_handle().clone();

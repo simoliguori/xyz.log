@@ -85,7 +85,7 @@ need the folder.
 
 ### 2. The Windows app
 
-1. Download **`xyz.log_0.3.0_x64-setup.exe`** and open it.
+1. Download **`xyz.log_0.3.1_x64-setup.exe`** and open it.
 2. Windows may say *"Windows protected your PC"*, because the app isn't signed with a paid
    certificate: click **More info → Run anyway**.
 3. Choose **Link your vault** and pick your vault's main folder: the app finds `xyz.log` in it.

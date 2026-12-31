@@ -83,7 +83,7 @@ body {
 	   transparent with no native shadow (tauri.conf shadow:false), so the window
 	   rectangle leaves no trace -- only the cards float. It fills to glass on hover. */
 	background: transparent;
-	transition: background .2s;
+	transition: background .2s, padding-top .26s cubic-bezier(0.22, 1, 0.36, 1);
 	/* The OS window is NOT rounded (gadget::set_rounded uses DONOTROUND to avoid the
 	   Win11 border), so ALL of the rounding comes from here. Asymmetric on purpose: the
 	   TOP corners are kept tighter because the opaque top bar slides in there on hover and
@@ -3500,6 +3500,8 @@ body.xl-reveal .xl-topbar {
 	transform: none;
 	opacity: 1;
 }
+/* it doesn't cover what is under it: that moves down, and can still be pressed */
+body.xl-reveal:not(.xl-android) .xl-app { padding-top: 47px; }
 
 /* ---------- compact date field (format-aware) ---------- */
 .xl-datefield {

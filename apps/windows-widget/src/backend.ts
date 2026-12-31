@@ -39,6 +39,10 @@ export interface Backend {
 	linkStatus(): Promise<LinkStatus | null>;
 	linkEnable(on: boolean): Promise<void>;
 	onLinkStatus(cb: () => void): void;
+	/** PC: the mouse came to the window's top edge, or left it (the page gets no mouse events there) */
+	onTopEdge?(cb: (on: boolean) => void): void;
+	/** PC: the mouse is on the window's top `inside` pixels, or up to `above` over them */
+	mouseNearTop?(inside: number, above: number): Promise<boolean>;
 	/** PC: show a code to link a phone without the vault with, or take it back */
 	pairStart(): Promise<void>;
 	pairStop(): Promise<void>;
@@ -339,6 +343,13 @@ class TauriBackend implements Backend {
 	async windowsAccent(): Promise<string | null> {
 		await this.ready;
 		return this.invoke<string | null>("windows_accent");
+	}
+	async mouseNearTop(inside: number, above: number): Promise<boolean> {
+		await this.ready;
+		return this.invoke<boolean>("mouse_near_top", { inside, above });
+	}
+	onTopEdge(cb: (on: boolean) => void): void {
+		void this.ready.then(() => this.listenPayload<boolean>("top-edge", cb));
 	}
 	async pairStart(): Promise<void> {
 		await this.ready;

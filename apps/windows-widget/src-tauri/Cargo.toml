@@ -1,6 +1,6 @@
 [package]
 name = "xyzlog-widget"
-version = "0.3.0"
+version = "0.3.1"
 description = "xyz.log — Windows desktop widget (always-on gadget, modular, with notifications)"
 authors = ["simol"]
 edition = "2021"

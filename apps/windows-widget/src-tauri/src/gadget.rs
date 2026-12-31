@@ -40,6 +40,28 @@ pub fn set_rounded(window: &WebviewWindow) {
     }
 }
 
+/// Whether the mouse rests on the window's top edge, no button held. The page can't tell: the
+/// last few pixels belong to the border that resizes the window, and there it hears nothing.
+pub fn mouse_on_top_edge(window: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    if let Ok(h) = window.hwnd() {
+        return win::mouse_on_top_edge(h.0 as isize);
+    }
+    let _ = window;
+    false
+}
+
+/// Whether the mouse, no button held, is on the window's top `inside` pixels or up to `above`
+/// pixels over them: a hand that goes for the top bar easily shoots past the edge.
+pub fn mouse_near_top(window: &WebviewWindow, inside: i32, above: i32) -> bool {
+    #[cfg(windows)]
+    if let Ok(h) = window.hwnd() {
+        return win::mouse_near_top(h.0 as isize, inside, above);
+    }
+    let _ = (window, inside, above);
+    false
+}
+
 pub fn set_pinned(window: &WebviewWindow, on: bool) {
     // in gadget mode the window stays at the bottom (on the desktop); turning it
     // off makes it normal again. The taskbar icon is kept so it's never "lost".
@@ -60,13 +82,15 @@ pub fn set_pinned(window: &WebviewWindow, on: bool) {
 mod win {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, TRUE, WPARAM};
+    use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, POINT, RECT, TRUE, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
         DWM_WINDOW_CORNER_PREFERENCE,
     };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowExW, FindWindowW, SendMessageTimeoutW, SetParent, SMTO_NORMAL,
+        EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetWindowRect, IsChild, SendMessageTimeoutW,
+        SetParent, WindowFromPoint, SMTO_NORMAL,
     };
 
     pub fn set_rounded(hwnd: isize) {
@@ -93,6 +117,49 @@ mod win {
                 &border_none as *const _ as *const core::ffi::c_void,
                 std::mem::size_of::<COLORREF>() as u32,
             );
+        }
+    }
+
+    /// held: the window is being resized or something is dragged over it
+    unsafe fn button_held() -> bool {
+        [VK_LBUTTON, VK_RBUTTON].iter().any(|k| GetAsyncKeyState(k.0 as i32) < 0)
+    }
+
+    pub fn mouse_near_top(hwnd: isize, inside: i32, above: i32) -> bool {
+        let hwnd = HWND(hwnd as *mut _);
+        let (mut p, mut r) = (POINT::default(), RECT::default());
+        unsafe {
+            if GetCursorPos(&mut p).is_err() || GetWindowRect(hwnd, &mut r).is_err() || button_held() {
+                return false;
+            }
+            p.x >= r.left
+                && p.x < r.right
+                && p.y >= r.top - above
+                && p.y < r.top + inside
+                // on it, not on another window in front of it
+                && (p.y < r.top || IsChild(hwnd, WindowFromPoint(p)).as_bool())
+        }
+    }
+
+    pub fn mouse_on_top_edge(hwnd: isize) -> bool {
+        let hwnd = HWND(hwnd as *mut _);
+        let (mut p, mut r) = (POINT::default(), RECT::default());
+        unsafe {
+            if GetCursorPos(&mut p).is_err() || GetWindowRect(hwnd, &mut r).is_err() {
+                return false;
+            }
+            // the border's sides are as tall as the window: only its top counts
+            if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.top + 16 {
+                return false;
+            }
+            if button_held() {
+                return false;
+            }
+            // tauri's own border, unless another window is in front of it
+            let under = WindowFromPoint(p);
+            let mut class = [0u16; 64];
+            let n = GetClassNameW(under, &mut class) as usize;
+            IsChild(hwnd, under).as_bool() && String::from_utf16_lossy(&class[..n]) == "TAURI_DRAG_RESIZE_BORDERS"
         }
     }
 

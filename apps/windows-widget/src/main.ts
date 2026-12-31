@@ -378,9 +378,9 @@ class App {
 		document.body.appendChild(this.brand);
 	}
 
-	/** The top bar (logo + tabs + buttons) comes up when the cursor rests at the top edge, and
-	   stays a while. Not over a key: there the cursor is after the key, which the bar would cover.
-	   With the view pinned it never does. */
+	/** The top bar (logo + tabs + buttons) comes up as soon as the mouse gets to the top, and
+	   what is under it moves down: its keys can still be reached. It goes five seconds after the
+	   mouse has left it. With the view pinned it never comes. */
 	private setupAutoHide(): void {
 		// touch (Android): there's no cursor to hover the top edge, so the bar stays
 		// put — the CSS keeps it in the normal flow instead of hover-revealing it.
@@ -388,51 +388,87 @@ class App {
 			document.body.classList.add("xl-reveal");
 			return;
 		}
-		const OPENS_AFTER = 700;
 		const STAYS = 5000;
+		/** the strip that calls the bar, and how far past the window's edge a hand may shoot */
+		const STRIP = 44;
+		const PAST = 48;
 		const body = document.body.classList;
-		let entering = 0;
 		let leaving = 0;
 		let opened = 0;
-		const hover = (on: boolean) => {
-			window.clearTimeout(entering);
+		/** the last time the mouse did something in the page */
+		let active = 0;
+		const inPage = () => body.contains("xl-mouse");
+		const isOpen = () => body.contains("xl-chrome");
+		const near = async (past: number) => (await this.backend.mouseNearTop?.(STRIP, past)) ?? false;
+		const onKey = () => !!document.querySelector(":is(button, input, select, a, .xl-day, .xl-todo, .xl-habit):hover");
+		const stopLeaving = () => {
 			window.clearTimeout(leaving);
-			entering = leaving = 0;
+			leaving = 0;
+		};
+		const hover = (on: boolean) => {
+			stopLeaving();
 			if (on) opened = Date.now();
 			body.toggle("xl-reveal", on);
 			// the glass behind the panes comes and goes with the bar; otherwise they float
 			body.toggle("xl-chrome", on);
 		};
 		this.hideBar = () => hover(false);
-		const onKey = () => !!document.querySelector(":is(button, input, select, a, .xl-day):hover");
-		const leave = () => {
-			if (!leaving) leaving = window.setTimeout(() => hover(false), Math.max(350, opened + STAYS - Date.now()));
+		const leave = (after = STAYS) => {
+			leaving ||= window.setTimeout(async () => {
+				const mine = leaving;
+				// still on the window's edge, or about to press something that would move away
+				const stays = inPage() ? onKey() && Date.now() - active < 1500 : await near(0);
+				if (leaving !== mine) return;
+				leaving = 0;
+				if (stays) leave(400);
+				else hover(false);
+			}, after);
 		};
-		const stopEntering = () => {
-			window.clearTimeout(entering);
-			entering = 0;
+		const enter = () => {
+			if (!this.config.lockView && !isOpen()) hover(true);
 		};
 		window.addEventListener("mousemove", (e) => {
 			this.dragging = false;
+			active = Date.now();
 			body.add("xl-mouse");
-			if (body.contains("xl-chrome")) {
-				if (e.clientY >= 46) return leave();
-				window.clearTimeout(leaving);
-				leaving = 0;
-			} else if (e.clientY >= 38 || onKey() || this.config.lockView || e.buttons) stopEntering();
-			else entering ||= window.setTimeout(() => (onKey() ? stopEntering() : hover(true)), OPENS_AFTER);
+			if (isOpen()) {
+				if (e.clientY >= 46) leave();
+				else stopLeaving();
+			} else if (e.clientY < STRIP && !e.buttons) enter();
 		});
-		window.addEventListener("pointerdown", stopEntering);
-		document.documentElement.addEventListener("mouseleave", () => {
-			stopEntering();
+		// a click meant for what was there a moment ago doesn't land on the bar
+		window.addEventListener("pointerdown", (e) => {
+			active = Date.now();
+			if (Date.now() - opened > 250 || !(e.target as Element).closest?.(".xl-topbar")) return;
+			e.stopPropagation();
+			const swallow = (c: Event) => {
+				c.stopPropagation();
+				c.preventDefault();
+			};
+			window.addEventListener("click", swallow, true);
+			window.addEventListener("pointerup", () => window.setTimeout(() => window.removeEventListener("click", swallow, true)), { capture: true, once: true });
+		}, true);
+		document.documentElement.addEventListener("mouseleave", async (e) => {
 			body.remove("xl-mouse");
 			// while the window is being moved the page gets no mouse events at all
-			if (!this.dragging && body.contains("xl-chrome")) leave();
+			if (this.dragging) return;
+			if (isOpen()) return leave();
+			// a quick hand is past the edge before the page has seen it in the strip
+			if (e.buttons || !(await near(PAST)) || inPage()) return;
+			enter();
+			if (isOpen()) leave();
+		});
+		// it may also come to the edge from above, where the page doesn't see it either
+		this.backend.onTopEdge?.((on) => {
+			if (on) {
+				enter();
+				stopLeaving();
+			} else if (!inPage() && !this.dragging && isOpen()) leave();
 		});
 		if (this.config.lockView) return;
 		// stays visible for a moment on launch, then hides (unless the mouse is on it)
 		body.add("xl-reveal");
-		window.setTimeout(() => body.contains("xl-chrome") || body.remove("xl-reveal"), 2600);
+		window.setTimeout(() => isOpen() || body.remove("xl-reveal"), 2600);
 	}
 
 	/** The inline boot splash (index.html) has been showing the logo motion-graphic
