@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type XyzlogPlugin from "./main";
+import { normalizeTime } from "./parser";
 import { Lang, setLang, t } from "./strings";
 import { TickTickImportModal } from "./ticktick";
 
@@ -96,6 +97,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 						this.plugin.settings.overdueTop = value === "top";
 						this.plugin.settings.overdueLast = value === "last";
 						await this.plugin.saveSettings();
+						await this.plugin.store.shareSettings({ overdue: value });
 						this.plugin.refreshView();
 					})
 			);
@@ -107,6 +109,7 @@ export class TrackerSettingTab extends PluginSettingTab {
 				toggle.setValue(this.plugin.settings.overdueNewest).onChange(async (value) => {
 					this.plugin.settings.overdueNewest = value;
 					await this.plugin.saveSettings();
+					await this.plugin.store.shareSettings({ overdueNewest: String(value) });
 					this.plugin.refreshView();
 				})
 			);
@@ -120,8 +123,12 @@ export class TrackerSettingTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.dayEnd)
 					.onChange(async (value) => {
 						const v = value.trim();
-						this.plugin.settings.dayEnd = /^\d{1,2}:\d{2}$/.test(v) ? v : "00:00";
+						// while it is being typed it is not a time yet
+						const time = normalizeTime(v);
+						if (!time || !/:\d{2}$/.test(v)) return;
+						this.plugin.settings.dayEnd = time;
 						await this.plugin.saveSettings();
+						await this.plugin.store.shareSettings({ dayEnd: time });
 						this.plugin.refreshView();
 					})
 			);

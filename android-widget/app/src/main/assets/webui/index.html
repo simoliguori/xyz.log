@@ -10,8 +10,8 @@
 			href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap"
 			rel="stylesheet"
 		/>
-		<!-- Boot splash: inline + critical so it paints on the FIRST frame, before the
-		     module loads. Plays the brand-mark "writing" animation (see
+		<!-- Boot splash, for the first setup (or for who turns it on in the settings): main.ts
+		     shows it with `xl-boot` on <html>, every other start goes straight in. Plays the brand-mark "writing" animation (see
 		     docs/brand/motion.md) with the wordmark below, then main.ts flies the
 		     whole lockup up to the top-left corner (word fading) — no centre snap. -->
 		<style id="xl-boot-css">
@@ -19,12 +19,13 @@
 				position: fixed;
 				inset: 0;
 				z-index: 9999;
-				display: flex;
+				display: none;
 				align-items: center;
 				justify-content: center;
 				background: #151517;
 				-webkit-app-region: drag;
 			}
+			.xl-boot #xl-boot { display: flex; }
 			#xl-boot .b-stage {
 				position: relative;
 				display: flex;
@@ -83,9 +84,9 @@
 				#xl-boot .b-stage::before { animation: none; }
 			}
 		</style>
-		<script type="module" crossorigin src="/assets/icons-smHRmhIr.js"></script>
-		<script type="module" crossorigin src="/assets/main-1hhiIPGA.js"></script>
-		<link rel="stylesheet" crossorigin href="/assets/icons-Bf3OKv-R.css">
+		<script type="module" crossorigin src="/assets/icons-Bi1K5sdz.js"></script>
+		<script type="module" crossorigin src="/assets/main-Ct7V__Sp.js"></script>
+		<link rel="stylesheet" crossorigin href="/assets/icons-U694cRt7.css">
 	</head>
 	<body>
 		<div id="xl-boot" aria-hidden="true">

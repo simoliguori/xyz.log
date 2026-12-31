@@ -1707,17 +1707,17 @@ summary:hover > .xl-chevron { opacity: 1; }
 	color: var(--xl-overdue);
 }
 
-/* what was pinned comes before everything: the one group on a ground of its own, with its pin */
+/* what was pinned comes before everything: the one group in a box, a thin line
+   and a ground you barely notice (as in the phone's widget, pin_middle.xml), with its pin */
 .xl-group-pinned {
 	margin: 0 0 9px;
 	/* nothing at the sides: its boxes stay in line with all the others */
 	padding: 8px 0 6px;
 	border-radius: 10px;
-	background: color-mix(in srgb, var(--xl-text) 6%, transparent);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xl-text) 9%, transparent);
+	background: color-mix(in srgb, var(--xl-text) 4%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--xl-text) 15%, transparent);
 }
 .xl-group-pinned .xl-group-title { color: var(--xl-text); font-weight: 700; }
-.xl-group-pinned .xl-group-count { background: color-mix(in srgb, var(--xl-text) 14%, transparent); }
 .xl-group-pin { font-family: var(--xl-nerd); font-size: 1.15em; letter-spacing: 0; line-height: 1; transform: rotate(35deg); }
 
 /* tasks exported from a note: their own section, above the date groups */
@@ -4415,7 +4415,12 @@ body.xl-android .xl-todo-scroll { padding-right: 0; }
 /* boxes under the row's first key, dates flush with the "+" */
 body.xl-android .xl-todo { padding-left: calc(2px + var(--level, 0) * var(--nest)); padding-right: 2px; }
 body.xl-android .xl-branch { left: calc(2px + var(--at) * var(--nest) + var(--box) / 2 - 0.5px); }
-body.xl-android .xl-group-pinned { margin: 0 -8px 14px; padding: 3px 8px 6px; border-radius: 14px; }
+body.xl-android .xl-group-pinned {
+	margin: 0 -8px 14px;
+	padding: 3px 8px 6px;
+	border-radius: 14px;
+	box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--xl-text) 20%, transparent);
+}
 body.xl-android .xl-group-pinned .xl-group-title { padding-left: 2px; padding-right: 0; }
 body.xl-android .xl-todo .xl-del { display: none; }
 body.xl-android .xl-badpanel-full .xl-badpanel-grid { padding: 14px var(--side) calc(18px + var(--xl-safe-bottom)); scrollbar-width: none; }
@@ -4571,3 +4576,33 @@ body:has(.xl-fit) .xl-synckey { opacity: 0; pointer-events: none; }
 /* the last rows can be scrolled clear of it */
 body.xl-android:has(.xl-fit) .xl-tile-body { padding-bottom: 240px !important; }
 .xl-fit-keys .xl-set-btn:not(.xl-fit-done) { background: var(--xl-surface); border: 1px solid var(--xl-border); }
+
+/* ---------- without a vault: a choice for few, said quietly ---------- */
+.xl-onboard-own {
+	margin-top: 10px;
+	padding: 4px 8px;
+	border: 0;
+	background: none;
+	color: var(--xl-muted);
+	font: inherit;
+	font-size: 11px;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+.xl-onboard-own:hover { color: var(--xl-text); }
+.xl-onboard-ownhint { font-size: 10px; }
+.xl-set-row.is-small .xl-set-label { font-size: 11px; color: var(--xl-muted); }
+.xl-pair-in { width: 104px; text-transform: uppercase; letter-spacing: 0.06em; }
+.xl-pair-code {
+	margin: 2px 0 8px;
+	font-family: var(--xl-mono);
+	font-size: 22px;
+	letter-spacing: 0.12em;
+	color: var(--xl-text);
+	user-select: text;
+}
+body.xl-android .xl-onboard-own { font-size: 13px; padding: 10px; }
+body.xl-android .xl-onboard-ownhint { font-size: 11.5px; }
+body.xl-android .xl-set-row.is-small .xl-set-label { font-size: 13px; }
+body.xl-android .xl-pair-in { width: 118px; }

@@ -1,5 +1,6 @@
 import { Platform, debounce, Editor, MarkdownPostProcessorContext, MarkdownRenderChild, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { exportEditorExtension, exportPostProcessor } from "./export";
+import type { SharedSettings } from "./parser";
 import { TrackerRenderer, RenderOptions } from "./renderer";
 import { DEFAULT_SETTINGS, TrackerSettings, TrackerSettingTab } from "./settings";
 import { Store } from "./store";
@@ -112,10 +113,14 @@ export default class XyzlogPlugin extends Plugin {
 			this.registerMarkdownCodeBlockProcessor(lang, blockHandler);
 		}
 
+		// what the apps chose is there also for the settings tab
+		this.app.workspace.onLayoutReady(() => void this.store.readSettings().then((s) => this.adoptShared(s)));
+
 		// re-render when one of the three files changes (manual edit or Obsidian Sync)
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
 				if (file instanceof TFile && this.store.isTrackedPath(file.path)) {
+					if (file.path === this.store.habitsPath) void this.store.readSettings().then((s) => this.adoptShared(s));
 					this.refreshView();
 				}
 			})
@@ -155,6 +160,13 @@ export default class XyzlogPlugin extends Plugin {
 	async loadSettings(): Promise<void> {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
 		setLang(this.settings.lang);
+	}
+
+	/** What the apps say for every device, in Habits.md, wins over this plugin's own copy. */
+	adoptShared({ dayEnd, overdue, overdueNewest }: SharedSettings): void {
+		if (dayEnd) this.settings.dayEnd = dayEnd;
+		if (overdue) Object.assign(this.settings, { overdueTop: overdue === "top", overdueLast: overdue === "last" });
+		if (overdueNewest) this.settings.overdueNewest = overdueNewest === "true";
 	}
 
 	async saveSettings(): Promise<void> {

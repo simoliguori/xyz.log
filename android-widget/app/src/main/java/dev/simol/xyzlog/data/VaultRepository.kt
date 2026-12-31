@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
+import java.io.File
 
 /**
  * Reads and writes the vault on the phone through the Storage Access Framework.
@@ -15,8 +16,10 @@ class VaultRepository(private val context: Context) {
 
     fun isConfigured(): Boolean = prefs.treeUri != null
 
-    private fun treeRoot(): DocumentFile? =
-        prefs.treeUri?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
+    private fun treeRoot(): DocumentFile? = prefs.treeUri?.let(Uri::parse)?.let {
+        // without a vault the folder is the app's own
+        if (it.scheme == "file") DocumentFile.fromFile(File(it.path!!)) else DocumentFile.fromTreeUri(context, it)
+    }
 
     private fun dataFolder(): DocumentFile? {
         var dir = treeRoot() ?: return null
@@ -93,9 +96,7 @@ class VaultRepository(private val context: Context) {
     private fun createSeedFolder(root: DocumentFile) {
         val dir = root.findFile(DATA_FOLDER)?.takeIf { it.isDirectory }
             ?: root.createDirectory(DATA_FOLDER) ?: return
-        seed(dir, HABITS_FILE, "---\nhabits:\n---\n\n# Habits\n")
-        seed(dir, LOG_FILE, "# Habit history\n\n")
-        seed(dir, TODO_FILE, "# Todo\n\n")
+        for ((k, c) in SEED) seed(dir, fileName(k), c)
     }
 
     private fun seed(dir: DocumentFile, name: String, content: String) {
@@ -114,6 +115,7 @@ class VaultRepository(private val context: Context) {
      */
     fun directUri(vararg path: String): Uri? {
         val tree = Uri.parse(prefs.treeUri ?: return null)
+        if (tree.scheme == "file") return Uri.fromFile(File(tree.path!! + path.joinToString("") { "/$it" }))
         if (tree.authority != "com.android.externalstorage.documents") return null
         val root = DocumentsContract.getTreeDocumentId(tree)
         val rel = (prefs.folder.split('/') + path).filter { it.isNotBlank() }.joinToString("/")
@@ -168,6 +170,61 @@ class VaultRepository(private val context: Context) {
         prefs.folder = DATA_FOLDER
         prefs.folderResolved = true
         return DATA_FOLDER
+    }
+
+    /* ---------------- without a vault ---------------- */
+
+    /** the data folder when there is no vault, and what it was last copied from */
+    private val own get() = File(context.filesDir, "data/xyz.log")
+    private val copied get() = File(context.filesDir, "data/copied")
+
+    /**
+     * Go on without a vault: what the linked one holds is copied into the app's own folder, and
+     * the vault stays as it is. Mirror of `leave_vault` in `vault.rs`.
+     */
+    fun leaveVault() {
+        if (prefs.treeUri == Uri.fromFile(own).toString()) return
+        own.mkdirs()
+        if (isConfigured()) {
+            val now = readAll() ?: error("The vault folder can't be read")
+            copied.mkdirs()
+            for ((k, c) in now) {
+                File(own, fileName(k)).writeText(c)
+                File(copied, "$k.md").writeText(c)
+            }
+            File(copied, "from.txt").writeText(prefs.treeUri + "|" + prefs.folder)
+            val to = File(own, ATTACH_DIR).apply { mkdirs() }
+            for (f in dataFolder()?.findFile(ATTACH_DIR)?.listFiles().orEmpty()) {
+                val out = File(to, f.name ?: continue)
+                if (!f.isFile || out.exists()) continue
+                runCatching {
+                    context.contentResolver.openInputStream(f.uri)?.use { i -> out.outputStream().use { i.copyTo(it) } }
+                }
+            }
+        } else {
+            for ((k, c) in SEED) File(own, fileName(k)).takeIf { !it.exists() }?.writeText(c)
+        }
+        prefs.treeUri = Uri.fromFile(own).toString()
+        prefs.folder = ""
+        prefs.folderResolved = true
+    }
+
+    /** Back to a vault, the one linked now: what was done without one is merged into it. */
+    fun joinVault(save: (String, String) -> Unit) {
+        if (!own.isDirectory || prefs.treeUri == Uri.fromFile(own).toString()) return
+        val from = runCatching { File(copied, "from.txt").readText() }.getOrNull()
+        val same = from == prefs.treeUri + "|" + prefs.folder
+        for ((k, _) in SEED) {
+            val mine = runCatching { File(own, fileName(k)).readText() }.getOrDefault("")
+            val disk = readOrNull(k).orEmpty()
+            val base = if (same) runCatching { File(copied, "$k.md").readText() }.getOrNull() else null
+            val out = if (mine.isBlank()) disk else if (disk.isBlank()) mine else Merge.merge3(base, disk, mine)
+            if (out != disk) save(k, out)
+        }
+        val there = dataFolder()?.findFile(ATTACH_DIR)
+        for (f in File(own, ATTACH_DIR).listFiles().orEmpty()) {
+            if (there?.let { child(it, f.name) } == null) attachMedia(f.name, f.readBytes())
+        }
     }
 
     /* ---------------- media ---------------- */
@@ -259,8 +316,16 @@ class VaultRepository(private val context: Context) {
                 todos = MarkdownParser.parseTodos(todoContent),
                 badHabits = badFromKey + allHabits.filter { it.bad && it.id !in knownBadIds },
                 lastEvent = MarkdownParser.parseLastEvents(logContent),
+                settings = MarkdownParser.parseSettings(habitsContent),
             )
         }
+
+        /** the three files as they start */
+        private val SEED = mapOf(
+            "habits" to "---\nhabits:\n---\n\n# Habits\n",
+            "log" to "# Habit history\n\n",
+            "todo" to "# Todo\n\n",
+        )
 
         const val DATA_FOLDER = "xyz.log"
         const val HABITS_FILE = "Habits.md"

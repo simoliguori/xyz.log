@@ -36,7 +36,7 @@ After changing motion, sounds or styles, run `node design/build.mjs` to refresh 
 - A habit with several times a day has a sliced box. Once complete, one tap takes it back to zero.
 - Overdue tasks: under the ones for today and later, the latest first. With "overdue on top" off they have no group of their own, only a red date.
 - Habits look like tasks: plain rows, the same box, the same field and keys. Only an open habit has a ground of its own.
-- Pinned is the one group in a filled card: it outranks everything else in the list.
+- Pinned is the one group in a box, a thin faint line with a 4% fill of the same white: it outranks everything else in the list.
 - The keys of the "add" row are 24 px on the PC (a mouse) and 38 px on the phone (a finger).
 - What can be moved says what moves: its grip sits in the middle of the group and lights up the group's ground.
 - Sections on the phone are pages side by side: they follow the finger, and the lit tab moves with them.

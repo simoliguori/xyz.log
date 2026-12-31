@@ -218,6 +218,90 @@ pub fn create_data_folder(parent: &str) -> std::io::Result<String> {
     Ok(dir.to_string_lossy().to_string())
 }
 
+/* ---------------------------- without a vault ---------------------------- */
+
+/// The data folder when there is no vault: the app's own.
+fn own_folder(config_dir: &Path) -> PathBuf {
+    config_dir.join("data").join("xyz.log")
+}
+
+/// What the app's own folder was copied from, and what was in it then.
+fn copied(config_dir: &Path) -> PathBuf {
+    config_dir.join("data").join("copied")
+}
+
+fn copy_attachments(from: &Path, to: &Path) {
+    let to = to.join("attachments");
+    for e in std::fs::read_dir(from.join("attachments")).into_iter().flatten().flatten() {
+        let dest = to.join(e.file_name());
+        if e.path().is_file() && !dest.exists() {
+            let _ = std::fs::create_dir_all(&to);
+            let _ = std::fs::copy(e.path(), dest);
+        }
+    }
+}
+
+/// Go on without a vault: what `from` holds (if there is one) is copied into the app's own
+/// folder, and the vault stays as it is. Returns that folder.
+pub fn leave_vault(from: &str, config_dir: &Path) -> std::io::Result<String> {
+    let own = own_folder(config_dir);
+    if Path::new(from) == own {
+        return Ok(from.to_string());
+    }
+    let _guard = lock();
+    let own_s = create_data_folder(&own.parent().unwrap().to_string_lossy())?;
+    if from.trim().is_empty() || !Path::new(from).is_dir() {
+        return Ok(own_s);
+    }
+    let mark = copied(config_dir);
+    std::fs::create_dir_all(&mark)?;
+    for k in ["habits", "log", "todo"] {
+        let now = match file_path(from, k).map(std::fs::read_to_string) {
+            Some(Ok(t)) => t,
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => String::new(),
+        };
+        // the folder may still hold what was there the last time
+        backup(config_dir, k, &read_file(&own_s, k).unwrap_or_default());
+        write_file(&own_s, k, &now)?;
+        std::fs::write(mark.join(format!("{k}.md")), &now)?;
+    }
+    std::fs::write(mark.join("from.txt"), from)?;
+    copy_attachments(Path::new(from), &own);
+    Ok(own_s)
+}
+
+/// Back to a vault: what was done without one goes into its data folder, next to what that
+/// folder holds. If it is the one the data came from, only what changed since.
+pub fn join_vault(folder: &str, config_dir: &Path) -> std::io::Result<()> {
+    let own = own_folder(config_dir);
+    if Path::new(folder) == own || !own.is_dir() {
+        return Ok(());
+    }
+    let own_s = own.to_string_lossy().to_string();
+    let _guard = lock();
+    let mark = copied(config_dir);
+    let same = std::fs::read_to_string(mark.join("from.txt")).is_ok_and(|f| Path::new(&f) == Path::new(folder));
+    for k in ["habits", "log", "todo"] {
+        let mine = read_file(&own_s, k).unwrap_or_default();
+        let disk = read_file(folder, k).unwrap_or_default();
+        let base = same.then(|| std::fs::read_to_string(mark.join(format!("{k}.md"))).ok()).flatten();
+        let merged = if mine.trim().is_empty() {
+            disk.clone()
+        } else if disk.trim().is_empty() {
+            mine
+        } else {
+            merge::merge3(base.as_deref(), &disk, &mine)
+        };
+        if merged != disk {
+            backup(config_dir, k, &disk);
+            write_file(folder, k, &merged)?;
+        }
+    }
+    copy_attachments(&own, Path::new(folder));
+    Ok(())
+}
+
 /// Obsidian's configured attachment folder, resolved to an absolute path inside
 /// the vault. Reads `.obsidian/app.json` → `attachmentFolderPath`:
 ///   "" / "/"            → the vault root (no dedicated attachment folder)
@@ -527,6 +611,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("v")).unwrap();
         d
+    }
+
+    #[test]
+    fn leaving_the_vault_and_coming_back_loses_nothing() {
+        let d = temp("own");
+        let (v, cfg) = (d.join("v").to_string_lossy().to_string(), d.join("cfg"));
+        write_file(&v, "habits", "---\nlink: 0123456789abcdef\nhabits:\n---\n").unwrap();
+        write_file(&v, "todo", "- [ ] a\n- [ ] b\n").unwrap();
+        attach_media(&v, "p.png", b"x").unwrap();
+        let own = leave_vault(&v, &cfg).unwrap();
+        assert_eq!(read_file(&own, "todo").unwrap(), "- [ ] a\n- [ ] b\n");
+        assert_eq!(read_file(&own, "habits"), read_file(&v, "habits"));
+        assert!(Path::new(&own).join("attachments/p.png").exists());
+        // done without the vault: one task removed, one added; meanwhile another one in the vault
+        write_file(&own, "todo", "- [ ] b\n- [ ] mine\n").unwrap();
+        write_file(&v, "todo", "- [ ] a\n- [ ] b\n- [ ] theirs\n").unwrap();
+        join_vault(&v, &cfg).unwrap();
+        assert_eq!(read_file(&v, "todo").unwrap(), "- [ ] b\n- [ ] theirs\n- [ ] mine\n");
+        // into a vault that has nothing to do with it: everything there stays
+        let other = create_data_folder(&d.join("other").to_string_lossy()).unwrap();
+        write_file(&other, "todo", "# Todo\n\n- [ ] x\n").unwrap();
+        join_vault(&other, &cfg).unwrap();
+        let both = read_file(&other, "todo").unwrap();
+        assert!(["- [ ] x", "- [ ] b", "- [ ] mine"].iter().all(|l| both.contains(l)), "{both}");
+        // away again: a clean copy, not what was left there
+        leave_vault(&v, &cfg).unwrap();
+        assert_eq!(read_file(&own, "todo"), read_file(&v, "todo"));
+        // and from nothing at all: an empty one
+        let fresh = leave_vault("", &d.join("cfg2")).unwrap();
+        assert!(read_file(&fresh, "habits").unwrap().starts_with("---\nhabits:"));
     }
 
     #[test]

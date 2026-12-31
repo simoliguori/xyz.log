@@ -1810,8 +1810,8 @@ ul.th-exportable:hover > .th-export-btn {
 	padding: 8px 0 6px;
 	margin-bottom: 12px;
 	border-radius: 10px;
-	background: color-mix(in srgb, var(--th-text) 6%, transparent);
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--th-text) 9%, transparent);
+	background: color-mix(in srgb, var(--th-text) 4%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--th-text) 15%, transparent);
 }
 .th-group-pinned > .th-group-title { color: var(--th-text); font-weight: 700; padding: 0 6px; }
 .th-group-pin { display: inline-flex; transform: rotate(35deg); }

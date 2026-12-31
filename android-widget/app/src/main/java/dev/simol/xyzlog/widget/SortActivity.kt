@@ -62,6 +62,7 @@ class SortActivity : SheetActivity() {
         )) Choice(cfg.t(en, it), sort == id) {
             sort = id
             Widgets.setConfig(this) { put("todoSort", id) }
+            Widgets.share(this, "todoSort", id)
         }
         Line()
         for ((place, en, it) in listOf(
@@ -71,11 +72,13 @@ class SortActivity : SheetActivity() {
         )) Choice(cfg.t(en, it), overdue == place) {
             overdue = place
             Widgets.setConfig(this) { put("overdueTop", place == MarkdownParser.Overdue.TOP).put("overdueLast", place == MarkdownParser.Overdue.LAST) }
+            Widgets.share(this, "overdue", place.name.lowercase())
         }
         Line()
         Choice(cfg.t("Among the overdue, latest first", "Tra quelle in ritardo, prima le più recenti"), newest) {
             newest = !newest
             Widgets.setConfig(this) { put("overdueNewest", newest) }
+            Widgets.share(this, "overdueNewest", "$newest")
         }
     }
 

@@ -151,9 +151,12 @@ object Widgets {
         scheduleNextDay(app)
     }
 
+    /** Minutes after midnight when the day ends: as the vault says, for all the devices. */
+    private fun dayEnd(context: Context): Int =
+        MarkdownParser.dayEndMinutes(TrackerStore.data(context).settings["dayEnd"] ?: Prefs(context).dayEnd)
+
     /** The logical day (see `dayEnd`) that habits belong to. */
-    fun habitDay(context: Context): LocalDate =
-        MarkdownParser.logicalToday(MarkdownParser.dayEndMinutes(Prefs(context).dayEnd))
+    fun habitDay(context: Context): LocalDate = MarkdownParser.logicalToday(dayEnd(context))
 
     /** An earlier day stays this long, then the habits are about today again (`main.ts`: keepHabitDay). */
     private const val DAY_MS = 5 * 60_000L
@@ -177,9 +180,9 @@ object Widgets {
     }
 
     /** Dates and habit boxes change at midnight and at the custom end of day. */
-    private fun scheduleNextDay(context: Context) {
+    fun scheduleNextDay(context: Context) {
         val now = LocalDateTime.now()
-        val end = MarkdownParser.dayEndMinutes(Prefs(context).dayEnd).toLong()
+        val end = dayEnd(context).toLong()
         val next = listOf(
             now.toLocalDate().plusDays(1).atStartOfDay(),
             now.toLocalDate().atStartOfDay().plusMinutes(end),
@@ -191,11 +194,14 @@ object Widgets {
 
     fun config(context: Context): ListConfig {
         val c = runCatching { JSONObject(Prefs(context).webConfig ?: "{}") }.getOrDefault(JSONObject())
+        // what all the devices share comes first: the app may not have been open since it changed
+        val shared = TrackerStore.data(context).settings
         return ListConfig(
-            italian = c.optString("lang") == "it",
-            sort = c.optString("todoSort", "date").ifEmpty { "date" },
-            overdue = if (c.optBoolean("overdueTop")) MarkdownParser.Overdue.TOP else if (c.optBoolean("overdueLast", true)) MarkdownParser.Overdue.LAST else MarkdownParser.Overdue.TODAY,
-            overdueNewest = c.optBoolean("overdueNewest", true),
+            italian = (shared["lang"] ?: c.optString("lang")) == "it",
+            sort = shared["todoSort"] ?: c.optString("todoSort", "date").ifEmpty { "date" },
+            overdue = shared["overdue"]?.let { MarkdownParser.Overdue.valueOf(it.uppercase()) }
+                ?: if (c.optBoolean("overdueTop")) MarkdownParser.Overdue.TOP else if (c.optBoolean("overdueLast", true)) MarkdownParser.Overdue.LAST else MarkdownParser.Overdue.TODAY,
+            overdueNewest = shared["overdueNewest"]?.toBoolean() ?: c.optBoolean("overdueNewest", true),
             collapsed = c.optJSONArray("collapsed")?.let { a -> List(a.length()) { a.optString(it) }.toSet() }.orEmpty(),
         )
     }
@@ -206,6 +212,10 @@ object Widgets {
         prefs.webConfig = JSONObject(prefs.webConfig ?: return).apply(change).toString()
         repaintMain(context)
     }
+
+    /** Changes a setting on all the devices, see [MarkdownParser.parseSettings]. */
+    fun share(context: Context, key: String, value: String) =
+        TrackerStore.edit(context, "habits") { MarkdownParser.setSetting(it, key, value) }
 
     /** The widget's current size in dp. */
     fun size(context: Context, mgr: AppWidgetManager, id: Int): Pair<Int, Int> {

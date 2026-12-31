@@ -25,4 +25,4 @@ Sopra passa una luce unica, bianca al 42% in alto a sinistra e nera al 44% in ba
 3. Il logo **vola** in alto a sinistra accanto al nome, 760 ms con `ease`, mentre l'interfaccia compare.
 4. L'icona fissa prende il suo posto **nello stesso fotogramma**: una dissolvenza qui si vede come uno sfarfallio.
 
-Succede solo quando l'app si apre. Girare lo schermo non la ripete.
+Succede solo alla prima configurazione, quando non c'è ancora niente di collegato. Dopo, l'app si apre subito sui contenuti; chi vuole l'animazione a ogni avvio la accende dalle impostazioni. Girare lo schermo non la ripete.

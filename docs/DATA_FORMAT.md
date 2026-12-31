@@ -103,6 +103,34 @@ The key of the direct PC <-> phone channel (see *Concurrency and sync*). The fir
 finds no key adds it; the vault's sync takes it to the other device. If a merge ever leaves
 two, the smallest wins. Delete the line to get a new key; don't publish the file with it.
 
+A phone without the vault gets the key once over Wi-Fi, protected by the code the PC shows
+(8 characters, 5 minutes, PBKDF2-HMAC-SHA256). Without a vault the three files are in the
+app's own folder and only this channel carries them; attachments stay where they are.
+
+### Shared settings (optional, written by the apps)
+
+```yaml
+dayEnd: "04:00"
+todoSort: date
+overdue: last
+overdueNewest: true
+dateFormat: dmy
+lang: en
+```
+
+What has to be the same on every device. Whoever changes one writes it here, and the others take
+it from here as soon as the file reaches them. A key that is missing was never changed: each
+client uses its default. Everything about how a screen looks stays on that device.
+
+- `dayEnd`: `HH:mm` after midnight, when the day of habits and bad habits ends (default `00:00`).
+- `todoSort`: `date` (grouped, default), `due-asc`, `due-desc`, `priority`, `added-desc` or
+  `added-asc`; the plugin always groups by date.
+- `overdue`: overdue tasks `top` (above everything), `today` (with today's) or `last` (after
+  today's and the coming ones, default).
+- `overdueNewest`: among the overdue ones, the latest first (default `true`).
+- `dateFormat`: `dmy` (default), `mdy` or `iso`.
+- `lang`: `en` (default) or `it`; the plugin has its own.
+
 ## 2. `Habit Log.md` — history
 
 One line per completion, strict format:

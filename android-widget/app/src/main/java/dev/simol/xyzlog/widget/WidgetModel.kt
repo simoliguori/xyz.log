@@ -24,7 +24,7 @@ data class ListConfig(
 
 /** What a widget list shows, in the PC's order (`render.ts`: renderTodos, renderHabits). */
 sealed class Row {
-    /** its place on the ground that the pinned tasks share, if it is one of them */
+    /** its place in the box around the pinned tasks, if it is one of them */
     open val pin: Pin? get() = null
     enum class Pin { ALONE, TOP, MIDDLE, BOTTOM }
 
@@ -91,7 +91,7 @@ object WidgetModel {
             if (headings) out.add(Row.Heading(title, list.size, alert = alert, group = key, closed = closed))
             if (!closed) rows(list, key)
         }
-        // what was pinned: on top of everything, in any order, on a ground of its own
+        // what was pinned: on top of everything, in any order, in a box
         val (pinned, others) = MarkdownParser.splitPinned(todos)
         group("grp:pinned", cfg.t("Pinned", "Fissate"), pinned)
         for (i in out.indices) {

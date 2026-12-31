@@ -10,6 +10,7 @@ import {
 	parseCategories,
 	parseHabits,
 	parseLog,
+	parseSettings,
 	parseTodos,
 	removeHabitFromFrontmatter,
 	reorderHabitsInFrontmatter,
@@ -20,6 +21,8 @@ import {
 	setHabitFieldsInFrontmatter,
 	serializeTimeList,
 	setHabitIconInFrontmatter,
+	setSettings,
+	SharedSettings,
 	slugifyHabitId,
 	todayISO,
 	toggleLog,
@@ -54,6 +57,8 @@ export interface TrackerData {
 	categories: Category[];
 	log: HabitLog;
 	todos: Todo[];
+	/** the settings shared with the apps */
+	settings: SharedSettings;
 }
 
 export class Store {
@@ -101,7 +106,14 @@ export class Store {
 			categories: parseCategories(habitsContent),
 			log: parseLog(await read(this.logPath)),
 			todos: parseTodos(await read(this.todoPath)),
+			settings: parseSettings(habitsContent),
 		};
+	}
+
+	/** Only the shared settings, without making the files if there are none. */
+	async readSettings(): Promise<SharedSettings> {
+		const f = this.app.vault.getFileByPath(this.habitsPath);
+		return f ? parseSettings(await this.app.vault.cachedRead(f)) : {};
 	}
 
 	private async process(path: string, fn: (data: string) => string) {
@@ -196,6 +208,11 @@ export class Store {
 			while (existing.some((h) => h.id === id)) id = `${base}-${n++}`;
 			return addHabitToFrontmatter(data, { id, name, emoji, icon });
 		});
+	}
+
+	/** Settings that the apps on the other devices follow too. */
+	async shareSettings(settings: SharedSettings): Promise<void> {
+		await this.process(this.habitsPath, (data) => setSettings(data, settings));
 	}
 
 	async deleteHabit(id: string): Promise<void> {

@@ -66,6 +66,10 @@ export interface AppConfig {
 	habitGap: number;
 	/** PC: stay on this view, without the bar at the top; its keys sit in the tasks' heading */
 	lockView: boolean;
+	/** no vault: the data is in the app's own folder, and travels only over Wi-Fi */
+	local: boolean;
+	/** the logo writes itself at every start, and not only at the first setup */
+	bootAnim: boolean;
 	/** task groups closed by the user (shared with the widget on the phone) */
 	collapsed: string[];
 	/** custom end-of-day time "HH:mm" after midnight; the habit day rolls over

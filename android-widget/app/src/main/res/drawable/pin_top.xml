@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A row of the pinned tasks: a piece of the ground they share. -->
+<!-- A row of the pinned tasks: a piece of the box around them. The sides that belong to
+     the rows next to it fall outside, where they are cut off. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#1cffffff">
-    <item>
+    <item android:bottom="-2dp">
         <shape android:shape="rectangle">
-            <solid android:color="#17ffffff" />
+            <solid android:color="#0affffff" />
+            <stroke android:width="0.5dp" android:color="#30ffffff" />
             <corners android:topLeftRadius="9dp" android:topRightRadius="9dp" android:bottomLeftRadius="0dp" android:bottomRightRadius="0dp" />
         </shape>
     </item>

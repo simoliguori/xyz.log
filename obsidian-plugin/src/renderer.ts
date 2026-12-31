@@ -412,6 +412,7 @@ export class TrackerRenderer {
 
 	async render(): Promise<void> {
 		const data = await this.plugin.store.readAll();
+		this.plugin.adoptShared(data.settings);
 		const root = this.root;
 		const scroll = this.captureScroll();
 		root.empty();

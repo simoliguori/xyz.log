@@ -137,9 +137,10 @@ class LinkService : Service() {
             s.bind(InetSocketAddress(Wire.PORT))
             while (!stopped) {
                 val sock = s.accept()
-                val key = secret
+                val code = pairing
+                val key = code ?: secret
                 if (key == null || peers.size >= 8) { sock.close(); continue }
-                Thread({ Peer(sock, key).run() }, "xyzlog-peer").start()
+                Thread({ Peer(sock, key, code != null).run() }, "xyzlog-peer").start()
             }
         }
     }
@@ -153,7 +154,7 @@ class LinkService : Service() {
             while (!stopped) {
                 val p = DatagramPacket(buf, buf.size)
                 s.receive(p)
-                val id = secret?.id ?: continue
+                val id = (pairing ?: secret)?.id ?: continue
                 if (String(buf, 0, p.length) != "xyzlog? $id") continue
                 val reply = "xyzlog! $id".toByteArray()
                 s.send(DatagramPacket(reply, reply.size, p.socketAddress))
@@ -161,7 +162,7 @@ class LinkService : Service() {
         }
     }
 
-    private inner class Peer(private val sock: Socket, private val secret: Wire.Secret) {
+    private inner class Peer(private val sock: Socket, private val secret: Wire.Secret, private val byCode: Boolean) {
         private val sender = Executors.newSingleThreadExecutor()
         private var conn: Wire.Conn? = null
         /** hash of the last content the PC put here, per file */
@@ -228,6 +229,15 @@ class LinkService : Service() {
                         TrackerStore.Swap.STALE -> post { sendFile(k) }
                         TrackerStore.Swap.UNAVAILABLE -> throw IllegalStateException("vault not reachable")
                     }
+                }
+                "pair" -> {
+                    val given = m.getString("key")
+                    if (!byCode || given.length < 16 || !given.all { it.isLetterOrDigit() }) return
+                    // first the answer: with the new key in place every connection starts over
+                    c.send(JSONObject().put("t", "ok").put("k", "pair").put("h", Wire.hash(given)))
+                    pairing = null
+                    TrackerStore.edit(this@LinkService, "habits") { Wire.withKey(it, given) }
+                    statusChanged()
                 }
                 "ok" -> { lastSync = System.currentTimeMillis(); statusChanged() }
                 "ping" -> post { c.send(JSONObject().put("t", "pong")) }
@@ -323,6 +333,23 @@ class LinkService : Service() {
         @Volatile private var running: LinkService? = null
         @Volatile private var lastSync = 0L
         private val peers = CopyOnWriteArraySet<Peer>()
+        /** the PC's code was typed here: until it answers, only that PC is listened to */
+        @Volatile private var pairing: Wire.Secret? = null
+        @Volatile private var pairFailed = false
+        private const val PAIR_MS = 25_000L
+
+        /** Link with the PC that shows [code]. It is the PC that calls: this waits for it. */
+        fun pair(context: Context, code: String) {
+            setEnabled(context, true)
+            val secret = Wire.fromCode(code)
+            pairing = secret
+            pairFailed = false
+            statusChanged()
+            Thread({
+                Thread.sleep(PAIR_MS)
+                if (pairing === secret) { pairing = null; pairFailed = true; statusChanged() }
+            }, "xyzlog-pair").start()
+        }
 
         /** Set by the app while it is open, to repaint its settings. */
         @Volatile var onStatus: (() -> Unit)? = null
@@ -349,6 +376,9 @@ class LinkService : Service() {
                 .put("state", if (!prefs.linkEnabled) "off" else if (peer != null) "connected" else "searching")
                 .put("device", peer?.name ?: prefs.linkPeer)
                 .put("lastSync", lastSync)
+                .put("paired", Wire.keyOf(TrackerStore.raw(context, "habits")) != null)
+                .put("pairing", pairing != null)
+                .put("pairFailed", pairFailed)
         }
     }
 }

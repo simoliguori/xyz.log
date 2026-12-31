@@ -657,6 +657,40 @@ object MarkdownParser {
     private fun yamlValue(s: String): String =
         if (Regex("""[:#"']""").containsMatchIn(s)) "\"${s.replace("\"", "'")}\"" else s
 
+    /** The settings that have to be the same on every device (core `SHARED_SETTINGS`): one plain key
+        each in the frontmatter of Habits.md. A missing one was never chosen. */
+    private val SETTINGS = mapOf(
+        "dayEnd" to Regex("""([01]\d|2[0-3]):[0-5]\d"""),
+        "todoSort" to Regex("date|due-asc|due-desc|priority|added-desc|added-asc"),
+        "overdue" to Regex("top|today|last"),
+        "overdueNewest" to Regex("true|false"),
+        "dateFormat" to Regex("dmy|mdy|iso"),
+        "lang" to Regex("it|en"),
+    )
+    private val SETTING_LINE = Regex("""^(\w+):\s*(\S.*)$""")
+
+    fun parseSettings(content: String): Map<String, String> = buildMap {
+        for (line in FRONTMATTER.find(content)?.groupValues?.get(1)?.split(Regex("\r?\n")).orEmpty()) {
+            val (key, raw) = SETTING_LINE.find(line)?.destructured ?: continue
+            val value = unquote(raw)
+            if (SETTINGS[key]?.matches(value) == true) put(key, value)
+        }
+    }
+
+    /** Writes one; an empty or half-downloaded file is left alone (core `setSettings`). */
+    fun setSetting(content: String, key: String, value: String): String {
+        if (content.isBlank() || parseSettings(content)[key] == value) return content
+        val fm = FRONTMATTER.find(content)
+        if (fm == null && content.startsWith("---")) return content
+        val lines = fm?.groupValues?.get(1)?.split(Regex("\r?\n")).orEmpty().toMutableList()
+        val line = "$key: ${yamlValue(value)}"
+        val at = lines.indexOfFirst { SETTING_LINE.find(it)?.groupValues?.get(1) == key }
+        val list = lines.indexOfFirst { Regex("""^\w+:\s*(\[\s*])?\s*$""").matches(it) }
+        if (at >= 0) lines[at] = line else lines.add(if (list < 0) lines.size else list, line)
+        val head = "---\n${lines.joinToString("\n")}\n---"
+        return if (fm != null) head + content.substring(fm.value.length) else "$head\n$content"
+    }
+
     private fun habitsBlockEnd(lines: List<String>, idx: Int): Int {
         var end = idx + 1
         while (end < lines.size && (lines[end].isBlank() || lines[end][0].isWhitespace())) end++

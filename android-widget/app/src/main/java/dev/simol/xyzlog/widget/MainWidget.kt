@@ -29,6 +29,8 @@ import kotlin.math.ceil
 
 /** dp */
 private const val PIN_GAP = 4
+/** and the room inside it, under its last row, as at its side */
+private const val PIN_PAD = 4
 /** dp, `widget_row_day.xml` */
 private const val DAY_HEIGHT = 26
 
@@ -263,8 +265,12 @@ private class Rows(private val context: Context, private val p: Palette, private
         else -> headingHeight
     }
 
-    /** The room between the ground of the pinned tasks and what follows (PIN_GAP, in pin_bottom.xml too). */
-    private fun under(pin: Row.Pin?): Int = if (pin == Row.Pin.BOTTOM || pin == Row.Pin.ALONE) (PIN_GAP * px).toInt() else 0
+    /** The room between the box of the pinned tasks and what follows (PIN_GAP, in pin_bottom.xml too). */
+    private fun under(pin: Row.Pin?): Int = when (pin) {
+        Row.Pin.BOTTOM -> ((PIN_GAP + PIN_PAD) * px).toInt()
+        Row.Pin.ALONE -> (PIN_GAP * px).toInt()
+        else -> 0
+    }
 
     /** How many rows a widget [dp] tall shows, under its bar. */
     fun inSight(dp: Int): Int = ceil((dp - 45) * px / taskHeight).toInt().coerceIn(1, 16)
@@ -303,7 +309,7 @@ private class Rows(private val context: Context, private val p: Palette, private
         })
     }
 
-    /** The ground of the pinned tasks, one piece for each row. */
+    /** The box around the pinned tasks, one piece for each row. */
     private fun RemoteViews.ground(pin: Row.Pin?) = setInt(
         R.id.row, "setBackgroundResource",
         when (pin) {

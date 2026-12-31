@@ -81,6 +81,8 @@ data class TrackerData(
     val badHabits: List<Habit> = emptyList(),
     /** id -> latest event timestamp (drives the "time since last" timer) */
     val lastEvent: Map<String, LocalDateTime> = emptyMap(),
+    /** the settings every device shares ([MarkdownParser.parseSettings]) */
+    val settings: Map<String, String> = emptyMap(),
 )
 
 /** Reminder to schedule as a notification (mirror of core::Reminder). */

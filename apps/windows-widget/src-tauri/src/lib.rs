@@ -8,13 +8,13 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_notification::NotificationExt;
-use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 mod config;
 mod gadget;
 mod link;
 mod merge;
 mod notify;
+mod place;
 mod vault;
 
 use config::AppConfig;
@@ -26,8 +26,6 @@ struct AppState {
     config: Mutex<AppConfig>,
     reminders: Mutex<Vec<Reminder>>,
     fired: Mutex<HashSet<String>>,
-    /// how many times the window was moved or resized: the last one is the one to save
-    moves: std::sync::atomic::AtomicU64,
 }
 
 /* ------------------------- commands ------------------------- */
@@ -41,7 +39,11 @@ fn get_config(state: State<AppState>) -> AppConfig {
 fn set_config(app: AppHandle, window: WebviewWindow, state: State<AppState>, cfg: AppConfig) -> Result<(), String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
     config::save(&dir, &cfg).map_err(|e| e.to_string())?;
-    *state.config.lock().unwrap() = cfg.clone();
+    let moved = std::mem::replace(&mut *state.config.lock().unwrap(), cfg.clone()).folder != cfg.folder;
+    if moved {
+        // the phone's session goes on in the folder it began with
+        app.state::<Arc<link::Link>>().nudge(link::Event::Restart);
+    }
     // the widget and its settings are two windows on the same config
     let _ = app.emit("config-changed", serde_json::json!({ "from": window.label(), "cfg": cfg }));
     Ok(())
@@ -139,6 +141,39 @@ fn link_enable(app: AppHandle, link: State<Arc<link::Link>>, on: bool) -> link::
     link.current()
 }
 
+/// Show a code that a phone without the vault can be linked with.
+#[tauri::command]
+fn pair_start(app: AppHandle, state: State<AppState>, link: State<Arc<link::Link>>) -> Result<link::LinkStatus, String> {
+    let folder = state.config.lock().unwrap().folder.clone();
+    let handle = app.clone();
+    link::start_pairing(link.inner(), folder, move || {
+        let _ = handle.emit("link-status", ());
+    })
+    .ok_or("the data folder can't be read")?;
+    let _ = app.emit("link-status", ());
+    Ok(link.current())
+}
+
+#[tauri::command]
+fn pair_stop(link: State<Arc<link::Link>>) {
+    link::stop_pairing(&link);
+}
+
+/// Go on without a vault, in the app's own folder. Returns it.
+#[tauri::command]
+fn leave_vault(app: AppHandle, state: State<AppState>) -> Result<String, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let folder = state.config.lock().unwrap().folder.clone();
+    vault::leave_vault(&folder, &dir).map_err(|e| e.to_string())
+}
+
+/// Take what was done without a vault into `folder`.
+#[tauri::command]
+fn join_vault(app: AppHandle, folder: String) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    vault::join_vault(&folder, &dir).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn attach_media(state: State<AppState>, name: String, data: Vec<u8>) -> Result<String, String> {
     let folder = state.config.lock().unwrap().folder.clone();
@@ -223,6 +258,7 @@ fn set_onboard_window(window: WebviewWindow, state: State<AppState>, on: bool, w
         let _ = window.set_size(tauri::LogicalSize::new(w, h));
         let _ = window.center();
     } else {
+        window.state::<place::Keeper>().accept();
         let _ = window.set_resizable(true);
         let _ = window.set_size(tauri::LogicalSize::new(900.0, 560.0));
         let _ = window.center();
@@ -327,20 +363,6 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
 
 /// The tray's "Launch on startup", kept in step with the switch in the settings.
 struct StartupItem(CheckMenuItem<tauri::Wry>);
-
-/// Where the window is and how big, written down as soon as it stays still: a computer that is
-/// shut down, or an update, doesn't let the app do it on its way out.
-fn save_place(app: &AppHandle) {
-    use std::sync::atomic::Ordering;
-    let now = app.state::<AppState>().moves.fetch_add(1, Ordering::SeqCst) + 1;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
-        if app.state::<AppState>().moves.load(Ordering::SeqCst) == now {
-            let _ = app.save_window_state(StateFlags::POSITION | StateFlags::SIZE);
-        }
-    });
-}
 
 /* ------------------------- support ------------------------- */
 
@@ -555,17 +577,6 @@ fn start_link(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // remember the window position and size between launches (the strip is
-        // docked under main programmatically, so it's excluded from restore)
-        .plugin(
-            tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["strip", "settings"])
-                // Only restore WHERE and HOW BIG — never visibility. The widget must
-                // always come up visible, in the exact spot it was left, on every OS
-                // launch (and tauri.conf no longer centers it, so this restore wins).
-                .with_state_flags(StateFlags::POSITION | StateFlags::SIZE)
-                .build(),
-        )
         // self-update from GitHub releases, and relaunch after installing
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -584,6 +595,10 @@ pub fn run() {
             write_file,
             link_status,
             link_enable,
+            pair_start,
+            pair_stop,
+            leave_vault,
+            join_vault,
             attach_media,
             media_data_url,
             pick_folder,
@@ -618,6 +633,11 @@ pub fn run() {
                 // stop Win11 drawing its bordered rounded frame (no border); the rounded
                 // corners come from CSS instead (the glass's border-radius)
                 gadget::set_rounded(window);
+                // where and how big the user left it (the strip docks under it by itself)
+                let keeper = place::Keeper::new(&dir);
+                keeper.restore(window);
+                app.manage(keeper);
+                place::check_later(app.handle());
                 gadget::set_opacity(window, cfg.opacity);
                 if cfg.pinned {
                     gadget::set_pinned(window, true);
@@ -633,7 +653,7 @@ pub fn run() {
                             api.prevent_close();
                             hide_widget(&close_handle);
                         }
-                        WindowEvent::Moved(_) | WindowEvent::Resized(_) => save_place(&close_handle),
+                        WindowEvent::Moved(_) | WindowEvent::Resized(_) => place::changed(&close_handle),
                         _ => {}
                     }
                 });

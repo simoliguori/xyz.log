@@ -9,7 +9,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Crypto and framing of the PC link. Mirror of `src-tauri/src/link.rs`: change both. */
@@ -26,6 +28,16 @@ internal object Wire {
             .map { it.removePrefix("link:").trim().trim('"') }
             .filter { it.length >= 16 }
             .minOrNull()
+    }
+
+    /** The habits file with this key in place of the one it had. */
+    fun withKey(habits: String, key: String): String {
+        val lines = habits.split('\n')
+        val nl = if (lines[0].endsWith('\r')) "\r\n" else "\n"
+        val end = lines.drop(1).indexOfFirst { it.trimEnd() == "---" } + 1
+        if (lines[0].trimEnd() != "---" || end == 0) return "---${nl}link: $key${nl}habits:${nl}---$nl$nl$habits"
+        val kept = lines.subList(1, end).filterNot { it.startsWith("link:") }
+        return (listOf(lines[0], "link: $key" + nl.dropLast(1)) + kept + lines.drop(end)).joinToString("\n")
     }
 
     private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
@@ -45,6 +57,15 @@ internal object Wire {
         /** public name of the pairing, used for discovery */
         val id: String = hex(derive(key, salt, "id").copyOf(8))
     }
+
+    /** PBKDF2: the code is short and its public name goes around the network. */
+    fun stretch(code: String, rounds: Int): String = hex(
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(code.toCharArray(), "xyz.log/pair/1".toByteArray(), rounds, 256)).encoded,
+    )
+
+    /** What the code shown by the PC protects: the one exchange in which it hands its key over. */
+    fun fromCode(code: String) = Secret(stretch(code, 200_000))
 
     private class Box(key: ByteArray, private val mode: Int) {
         private val key = SecretKeySpec(key, "AES")

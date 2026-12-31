@@ -13,6 +13,7 @@ import {
 	parseBadHabits,
 	parseLastEvents,
 	parseLog,
+	parseSettings,
 	removeLastEvent,
 } from "@xyzlog/core";
 import { createBackend, type Backend } from "./backend";
@@ -63,6 +64,7 @@ class Strip {
 	private async reload(): Promise<void> {
 		const files = await this.backend.readFiles();
 		this.logText = files.log;
+		this.config.dayEnd = parseSettings(files.habits).dayEnd ?? this.config.dayEnd;
 		this.bad = parseBadHabits(files.habits);
 		this.log = parseLog(files.log);
 		this.lastEvent = parseLastEvents(files.log);

@@ -317,9 +317,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.4 var(
 .xl-todo:hover .xl-del {
 	opacity: 0.7;
 }
-.xl-habit-row:hover .xl-habit-bell {
-	opacity: 0.7;
-}
+.xl-habit-bell + .xl-strip { margin-left: 0; }
 .xl-habit + .xl-category { margin-top: 10px; }
 .xl-category-head {
 	display: flex;
@@ -504,7 +502,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.4 var(
 	color: var(--xl-overdue);
 }
 .xl-group-pinned .xl-group-title { color: var(--xl-text); font-weight: 700; }
-.xl-group-pinned .xl-group-count { background: color-mix(in srgb, var(--xl-text) 14%, transparent); }
 .xl-group-source .xl-group-title {
 	color: var(--xl-accent-bright);
 }
@@ -622,6 +619,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.4 var(
 .xl-add .xl-add-btn svg { width: 58%; height: 58%; }
 .xl-pin-block.is-ordering .xl-todo:hover { background: none; }
 .xl-section-head > .xl-section-title { flex: 1; min-width: 0; margin: 0; border: none; }
+.xl-head-keys .xl-icon-btn { width: 22px; height: 18px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--xl-muted); font-size: 13px; line-height: 1; }
+.xl-head-keys .xl-icon-btn:hover { color: var(--xl-text); background: var(--xl-surface); }
 .xl-heatmap-grid .xl-cell:not(.is-future) { cursor: pointer; }
 .xl-dot.is-now,
 .xl-cell.is-now { outline: 1px solid color-mix(in srgb, var(--xl-muted) 75%, transparent); outline-offset: 1px; }

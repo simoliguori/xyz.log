@@ -18,7 +18,9 @@ import {
 	parseLastEvents,
 	parseLog,
 	parseTodos,
+	parseSettings,
 	Priority,
+	normalizeTime,
 	removeHabitFromFrontmatter,
 	removeLastEvent,
 	reorderHabitsInFrontmatter,
@@ -31,6 +33,8 @@ import {
 	setCategoryNameInFrontmatter,
 	setDescription,
 	setHabitFieldsInFrontmatter,
+	setSettings,
+	type SharedSettings,
 	slugifyHabitId,
 	todayISO,
 	toggleLog,
@@ -130,9 +134,8 @@ const LOGO_SVG = `<svg class="xl-logo-svg" viewBox="40 40 160 160" aria-hidden="
 	</g>
 </svg>`;
 
-/** When the module started running — used to keep the boot splash on screen for a
-   minimum time so the logo motion-graphic always reads as a clean "split second". */
-const BOOT_T0 = performance.now();
+/** the shared settings nobody has touched: docs/DATA_FORMAT.md */
+const UNCHOSEN: Required<SharedSettings> = { dayEnd: "00:00", todoSort: "date", overdue: "last", overdueNewest: "true", dateFormat: "dmy", lang: "en" };
 
 class App {
 	private backend: Backend = createBackend();
@@ -152,6 +155,8 @@ class App {
 	private showSettings = false;
 	private intro = true;
 	private docked = false;
+	/** when the startup animation began: it stays on for as long as the logo takes to be written */
+	private bootAt = 0;
 	private logoOnly = true;
 	private brand: HTMLElement | null = null;
 	private obsAccent: string | null = null;
@@ -192,10 +197,11 @@ class App {
 		this.showSettings = true;
 		await this.refreshAccent();
 		this.backend.onConfigElsewhere((cfg) => {
-			const locked = cfg.lockView !== this.config.lockView;
+			// changed in the widget, or on another device
+			const shown = (["lockView", "dayEnd", "dateFormat", "lang"] as const).some((k) => cfg[k] !== this.config[k]);
 			this.config = cfg;
 			this.applyTheme();
-			if (locked) this.render();
+			if (shown) this.render();
 		});
 		this.backend.onAutostartChanged?.((on) => {
 			this.config.autostart = on;
@@ -226,8 +232,8 @@ class App {
 	/** What the settings' window changed. The rest of the config is this window's own. */
 	private async adoptSettings(cfg: AppConfig): Promise<void> {
 		const keys = [
-			"folder", "lang", "dateFormat", "accent", "accentSource", "syncAccent", "notifSound", "dayEnd",
-			"opacity", "taskGap", "habitGap", "lockView", "pinned", "autostart", "notifications",
+			"folder", "local", "lang", "dateFormat", "accent", "accentSource", "syncAccent", "notifSound", "dayEnd",
+			"opacity", "taskGap", "habitGap", "lockView", "bootAnim", "pinned", "autostart", "notifications",
 		] as const;
 		const changed = new Set<string>(keys.filter((k) => cfg[k] !== this.config[k]));
 		if (!changed.size) return;
@@ -238,6 +244,7 @@ class App {
 		if (changed.has("notifications")) void this.backend.syncReminders(cfg.notifications ? collectReminders(this.data) : []);
 		if (changed.has("lockView")) this.hideBar();
 		if (["folder", "lang", "dateFormat", "dayEnd", "lockView"].some((k) => changed.has(k))) this.render();
+		this.shareSettings();
 	}
 
 	private async openSettings(): Promise<void> {
@@ -317,17 +324,29 @@ class App {
 			const v = name.trim();
 			if (v) this.store.addBadHabit(v);
 		});
+		// the logo writes itself while there is still a vault to link; after that only if asked for
+		const boot = !this.config.folder || this.config.bootAnim;
+		if (boot) {
+			this.bootAt = performance.now();
+			document.documentElement.classList.add("xl-boot");
+		}
 		// data ready BEFORE the first draw: no blank screen
 		await this.loadData();
 		await this.refreshAccent();
+		if (!boot) {
+			document.getElementById("xl-boot")?.remove();
+			this.docked = true;
+			this.logoOnly = false;
+			this.intro = false;
+		}
 		this.ensureBrand();
 		this.render();
-		this.finishBoot();
+		if (boot) this.finishBoot();
 		// one 1 Hz ticker refreshes every bad-habit "time since last" label in place
 		window.setInterval(() => this.tickBadTimers(), 1000);
 		// check GitHub for a newer release (Windows native build only)
 		if (this.backend.platform === "tauri") {
-			void import("./updater").then((m) => m.checkForUpdate());
+			void import("./updater").then((m) => m.watchForUpdates(() => this.config.lang));
 		}
 	}
 
@@ -338,7 +357,8 @@ class App {
 		key.onclick = () => void this.backend.obsidianSync();
 		document.body.appendChild(key);
 		let wait = 0;
-		const show = (on: boolean) => document.body.classList.toggle("xl-away", on);
+		// without a vault there is no Obsidian to open
+		const show = (on: boolean) => document.body.classList.toggle("xl-away", on && !this.config.local);
 		const look = async () => {
 			const s = await this.backend.linkStatus();
 			window.clearTimeout(wait);
@@ -424,7 +444,7 @@ class App {
 		const word = boot?.querySelector<HTMLElement>(".b-word");
 		// keep the splash up long enough to finish "writing" the mark (~1260ms)
 		const MIN = 1500;
-		const wait = boot ? Math.max(0, MIN - (performance.now() - BOOT_T0)) : 0;
+		const wait = boot ? Math.max(0, MIN - (performance.now() - this.bootAt)) : 0;
 		window.setTimeout(() => {
 			// draw the real (docked) UI behind the splash; the content enters while
 			// the lockup flies to the corner
@@ -488,6 +508,7 @@ class App {
 		this.bases = { ...this.files };
 		this.vaultLost = !!this.config.folder && !(await this.backend.vaultReachable());
 		this.parse();
+		this.shareSettings();
 		void this.backend.syncReminders(collectReminders(this.data));
 	}
 
@@ -497,6 +518,7 @@ class App {
 	}
 
 	private parse(): void {
+		this.adoptShared();
 		this.data = {
 			habits: parseHabits(this.files.habits),
 			categories: parseCategories(this.files.habits),
@@ -809,6 +831,40 @@ class App {
 
 	private saveConfig(): void {
 		this.config.accentShown = this.shownAccent();
+		void this.backend.setConfig(this.config);
+		this.shareSettings();
+	}
+
+	/** The settings that every device has in common, as Habits.md holds them. */
+	private sharedSettings(): Required<SharedSettings> {
+		const { dayEnd, todoSort, overdueNewest, dateFormat, lang } = this.config;
+		return { dayEnd: normalizeTime(dayEnd) ?? "00:00", todoSort, overdue: this.overduePlace(), overdueNewest: String(overdueNewest), dateFormat, lang };
+	}
+
+	/** One of them was changed here: the vault takes it to the others. What was never chosen
+	    isn't written, or a new device would impose its defaults. */
+	private shareSettings(): void {
+		if (VIEW === "settings") return;
+		const saved = parseSettings(this.files.habits);
+		const mine: SharedSettings = this.sharedSettings();
+		for (const k of Object.keys(mine) as (keyof SharedSettings)[]) if (saved[k] === undefined && mine[k] === UNCHOSEN[k]) delete mine[k];
+		const next = setSettings(this.files.habits, mine);
+		if (next !== this.files.habits) void this.mutate("habits", next);
+	}
+
+	/** Habits.md has them as they were chosen last, on any device. */
+	private adoptShared(): void {
+		const mine = this.sharedSettings();
+		const saved = parseSettings(this.files.habits);
+		if ((Object.keys(saved) as (keyof SharedSettings)[]).every((k) => saved[k] === mine[k])) return;
+		const { dayEnd, todoSort, overdue, overdueNewest, dateFormat, lang } = { ...mine, ...saved };
+		Object.assign(this.config, {
+			dayEnd, todoSort, dateFormat, lang,
+			overdueTop: overdue === "top",
+			overdueLast: overdue === "last",
+			overdueNewest: overdueNewest === "true",
+		});
+		document.documentElement.lang = this.config.lang;
 		void this.backend.setConfig(this.config);
 	}
 
@@ -1893,15 +1949,7 @@ class App {
 		);
 
 		const link = el("button", { cls: "xl-onboard-btn", text: T("Collega il vault", "Link your vault") });
-		link.onclick = async () => {
-			const vault = await this.backend.pickFolder();
-			if (!vault) return;
-			// detect an existing xyz.log folder anywhere in the vault, otherwise
-			// create one inside Obsidian's attachment folder
-			const found = await this.backend.locateDataFolder(vault);
-			const path = found ?? (await this.backend.createDataFolderInVault(vault));
-			await this.setFolder(path);
-		};
+		link.onclick = () => void this.linkVault();
 		card.appendChild(link);
 		card.appendChild(
 			el("div", {
@@ -1912,6 +1960,10 @@ class App {
 				),
 			})
 		);
+
+		const own = el("button", { cls: "xl-onboard-own", text: T("Usa senza Obsidian", "Use without Obsidian") });
+		own.onclick = () => void this.goWithoutVault();
+		card.append(own, el("div", { cls: "xl-onboard-hint xl-onboard-ownhint", text: `${this.ownHint()} ${T("Si collegano dalle impostazioni.", "Link them from the settings.")}` }));
 
 		// import straight from the intro — picks a vault/folder on first write if needed
 		card.appendChild(el("div", { cls: "xl-onboard-import-label", text: T("importa da", "import from") }));
@@ -1949,6 +2001,30 @@ class App {
 		scroll.appendChild(card);
 		wrap.appendChild(scroll);
 		return wrap;
+	}
+
+	/** What there is to know before going without a vault. */
+	private ownHint(): string {
+		return this.config.lang === "it"
+			? "I dati restano nell'app. PC e telefono si sincronizzano solo quando sono sulla stessa rete Wi-Fi."
+			: "Your data stays in the app. PC and phone sync only while they are on the same Wi-Fi.";
+	}
+
+	/** Pick a vault: its xyz.log folder, wherever it is, or a new one inside Obsidian's
+	    attachment folder. What was done without a vault goes into it. */
+	private async linkVault(): Promise<void> {
+		const vault = await this.backend.pickFolder();
+		if (!vault) return;
+		const path = (await this.backend.locateDataFolder(vault)) ?? (await this.backend.createDataFolderInVault(vault));
+		if (this.config.local) await this.backend.joinVault(path);
+		this.config.local = false;
+		await this.setFolder(path);
+	}
+
+	private async goWithoutVault(): Promise<void> {
+		const path = await this.backend.leaveVault();
+		this.config.local = true;
+		await this.setFolder(path);
 	}
 
 	/** Set the resolved data folder and switch to the app. */
@@ -2419,16 +2495,19 @@ class App {
 		// data folder
 		const folderRow = el("div", { cls: "xl-set-row" });
 		folderRow.appendChild(el("span", { cls: "xl-set-label", text: T("Cartella dati", "Data folder") }));
-		const folderVal = el("span", { cls: "xl-set-folder", text: this.config.folder || T("(non impostata)", "(not set)") });
+		const local = this.config.local;
+		const here = this.backend.platform === "android" ? T("su questo telefono", "on this phone") : T("su questo PC", "on this PC");
+		const folderVal = el("span", { cls: "xl-set-folder", text: local ? here : this.config.folder || T("(non impostata)", "(not set)") });
 		const pick = el("button", { cls: "xl-set-btn", text: T("Scegli…", "Pick…") });
 		pick.onclick = async () => {
 			const f = await this.pickVault();
 			if (f) folderVal.textContent = f;
 		};
-		folderRow.append(folderVal, pick);
+		folderRow.append(folderVal);
+		if (!local) folderRow.append(pick);
 		panel.appendChild(folderRow);
 
-		if (this.config.folder) {
+		if (this.config.folder && !local) {
 			const unlinkRow = el("div", { cls: "xl-set-row" });
 			unlinkRow.appendChild(el("span", { cls: "xl-set-label", text: T("Scollega il vault", "Unlink vault") }));
 			const unlink = el("button", { cls: "xl-set-btn xl-set-danger", text: T("Scollega", "Unlink") });
@@ -2447,6 +2526,15 @@ class App {
 		}
 
 		this.syncRows(panel);
+
+		if (this.config.folder) {
+			const own = this.toggleRow(T("Usa senza Obsidian", "Use without Obsidian"), local, (on) => {
+				// a choice called off, or one that failed, puts the key back
+				void (on ? this.goWithoutVault() : this.linkVault()).catch((e) => console.error("data folder", e)).finally(() => this.render());
+			});
+			own.classList.add("is-small");
+			panel.append(own, el("div", { cls: "xl-set-hint", text: this.ownHint() }));
+		}
 
 		// lingua
 		panel.appendChild(
@@ -2478,7 +2566,7 @@ class App {
 				T("Sorgente accent", "Accent source"),
 				[
 					["neutral", T("Neutro (predefinito)", "Neutral (default)")],
-					["obsidian", "Obsidian"],
+					...(local ? [] : [["obsidian", "Obsidian"] as [string, string]]),
 					["windows", "Windows"],
 					["custom", T("Personalizzato", "Custom")],
 				].filter(([v]) => v !== "windows" || this.backend.platform !== "android") as [string, string][],
@@ -2516,6 +2604,12 @@ class App {
 			row.append(el("span", { cls: "xl-set-label", text: T("Spazio tra le righe", "Row spacing") }), open);
 			panel.appendChild(row);
 		} else panel.append(...this.gapRows());
+		panel.appendChild(
+			this.toggleRow(T("Animazione del logo all'avvio", "Logo animation at start"), this.config.bootAnim, (on) => {
+				this.config.bootAnim = on;
+				this.saveConfig();
+			})
+		);
 
 		// desktop window chrome: background opacity, pin-to-desktop gadget, start on
 		// boot — none of these apply to a full-screen Android app
@@ -2597,8 +2691,8 @@ class App {
 			el("div", {
 				cls: "xl-set-hint",
 				text: T(
-					"L'orario dopo mezzanotte in cui il giorno finisce per abitudini e vizi (00:00 = mezzanotte).",
-					"The after-midnight time the day ends for habits and bad habits (00:00 = midnight)."
+					"L'orario dopo mezzanotte in cui il giorno finisce per abitudini e vizi (00:00 = mezzanotte). Vale su tutti i tuoi dispositivi, come lingua, formato data e ordine delle attività.",
+					"The after-midnight time the day ends for habits and bad habits (00:00 = midnight). The same on all your devices, like the language, the date format and the order of the tasks."
 				),
 			})
 		);
@@ -2679,29 +2773,92 @@ class App {
 		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
 		const android = this.backend.platform === "android";
 		const other = android ? T("PC", "PC") : T("telefono", "phone");
+		const { local } = this.config;
 		const box = el("div");
+		let last = "";
 		const paint = async () => {
 			const s = await this.backend.linkStatus();
 			if (!s) return;
+			// the same as before: don't take the field away from who is typing in it
+			const now = JSON.stringify({ ...s, lastSync: 0 });
+			if (now === last) return;
+			last = now;
 			clear(box);
 			box.appendChild(
 				this.toggleRow(T("Sync istantaneo in Wi-Fi", "Instant sync over Wi-Fi"), s.enabled, (on) => {
 					void this.backend.linkEnable(on).then(paint);
 				})
 			);
-			const state = !s.enabled
-				? T("Spento: le modifiche viaggiano solo con il sync del vault.", "Off: changes travel only with the vault's own sync.")
-				: s.state === "connected"
-					? T(`Collegato a ${s.device || other}.`, `Connected to ${s.device || other}.`)
-					: T(
-							`In cerca del ${other}. Intanto le modifiche viaggiano con il sync del vault.`,
-							`Looking for your ${other}. Meanwhile changes travel with the vault's own sync.`
-						);
-			box.appendChild(el("div", { cls: "xl-set-hint", text: state }));
+			const hint = (text: string) => box.appendChild(el("div", { cls: "xl-set-hint", text }));
+			if (s.enabled && s.state === "connected") hint(T(`Collegato a ${s.device || other}.`, `Connected to ${s.device || other}.`));
+			else if (local)
+				hint(
+					!s.enabled
+						? T("Spento: le modifiche restano su questo dispositivo.", "Off: changes stay on this device.")
+						: T(`In cerca del ${other} sulla stessa rete Wi-Fi.`, `Looking for your ${other} on the same Wi-Fi.`)
+				);
+			else
+				hint(
+					!s.enabled
+						? T("Spento: le modifiche viaggiano solo con il sync del vault.", "Off: changes travel only with the vault's own sync.")
+						: T(
+								`In cerca del ${other}. Intanto le modifiche viaggiano con il sync del vault.`,
+								`Looking for your ${other}. Meanwhile changes travel with the vault's own sync.`
+							)
+				);
+			if (!android) return void this.codeRows(box, s.code ?? "", hint);
+			if (!local || (s.enabled && s.state === "connected")) return;
+
+			// a phone without the vault: the PC's key comes with the code the PC shows
+			const code = el("input", {
+				cls: "xl-set-input xl-pair-in",
+				attr: { type: "text", maxlength: "9", placeholder: "ABCD-EFGH", autocapitalize: "characters", autocomplete: "off", spellcheck: "false", "aria-label": T("Codice del PC", "The PC's code") },
+			}) as HTMLInputElement;
+			const go = el("button", { cls: "xl-set-btn", text: s.pairing ? T("Cerco…", "Looking…") : T("Collega", "Link") }) as HTMLButtonElement;
+			go.disabled = !!s.pairing;
+			go.onclick = async () => {
+				const typed = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+				if (typed.length !== 8) return code.focus();
+				await this.backend.pairWith(typed);
+				code.blur();
+				await paint();
+			};
+			code.onkeydown = (e) => e.key === "Enter" && go.click();
+			const row = el("div", { cls: "xl-set-row is-small" });
+			row.append(el("span", { cls: "xl-set-label", text: T("Codice del PC", "The PC's code") }), code, go);
+			box.appendChild(row);
+			hint(
+				s.pairing
+					? T("Cerco il PC che mostra questo codice…", "Looking for the PC that shows this code…")
+					: s.pairFailed
+						? T("Nessun PC con questo codice. Controlla che siate sulla stessa rete Wi-Fi e che il codice sia ancora sullo schermo.", "No PC with this code. Check that both are on the same Wi-Fi and that the code is still on the screen.")
+						: s.paired
+							? T("Il codice serve solo per collegare un altro PC.", "The code is only needed to link another PC.")
+							: T("Lo mostra xyz.log sul PC: Impostazioni, Collega un telefono senza Obsidian.", "xyz.log shows it on the PC: Settings, Link a phone without Obsidian.")
+			);
 		};
 		void paint();
 		this.onLink = () => void paint();
 		panel.appendChild(box);
+	}
+
+	/** PC: the code for a phone that doesn't have the vault. */
+	private codeRows(box: HTMLElement, code: string, hint: (text: string) => void): void {
+		const T = (it: string, en: string) => (this.config.lang === "it" ? it : en);
+		if (!this.config.folder) return;
+		const row = el("div", { cls: "xl-set-row is-small" });
+		const btn = el("button", { cls: "xl-set-btn", text: code ? T("Annulla", "Cancel") : T("Mostra codice", "Show code") });
+		btn.onclick = () => void (code ? this.backend.pairStop() : this.backend.pairStart()).then(() => this.onLink?.());
+		row.append(el("span", { cls: "xl-set-label", text: T("Collega un telefono senza Obsidian", "Link a phone without Obsidian") }), btn);
+		box.appendChild(row);
+		if (!code) return;
+		box.appendChild(el("div", { cls: "xl-pair-code", text: `${code.slice(0, 4)}-${code.slice(4)}` }));
+		hint(
+			T(
+				"Scrivilo nelle impostazioni di xyz.log sul telefono, sulla stessa rete Wi-Fi. Vale 5 minuti.",
+				"Type it in xyz.log's settings on the phone, on the same Wi-Fi. Good for 5 minutes."
+			)
+		);
 	}
 
 	/** Android: a row that opens the options of the home-screen widgets */

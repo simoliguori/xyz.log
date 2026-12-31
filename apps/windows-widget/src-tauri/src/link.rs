@@ -6,6 +6,9 @@
 //! (Obsidian Sync or whatever carries it). Whoever holds the vault already has the files,
 //! so the key gives away nothing more. The PC writes the line if it is missing.
 //!
+//! A phone that doesn't have the vault gets the key once from the PC, by typing the code the PC
+//! shows (`start_pairing`): that code only protects this one exchange.
+//!
 //! The phone listens and the PC dials out, so Windows needs no inbound firewall rule.
 //! Every frame is AES-256-GCM.
 //!
@@ -25,6 +28,7 @@ use std::time::{Duration, Instant};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -59,6 +63,8 @@ pub struct LinkStatus {
     pub device: String,
     /// epoch ms of the last content exchanged
     pub last_sync: u64,
+    /// the code to type on the phone, while a pairing is open
+    pub code: String,
 }
 
 pub enum Event {
@@ -76,6 +82,8 @@ pub struct Link {
     pub cfg: Mutex<LinkConfig>,
     pub status: Mutex<LinkStatus>,
     session: Mutex<Option<Sender<Event>>>,
+    /// the code of the pairing that is open
+    code: Mutex<Option<String>>,
 }
 
 impl Link {
@@ -84,7 +92,7 @@ impl Link {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        Link { dir, cfg: Mutex::new(cfg), status: Mutex::default(), session: Mutex::new(None) }
+        Link { dir, cfg: Mutex::new(cfg), status: Mutex::default(), session: Mutex::new(None), code: Mutex::new(None) }
     }
 
     fn save(&self) {
@@ -99,6 +107,7 @@ impl Link {
         let cfg = self.cfg.lock().unwrap();
         let mut s = self.status.lock().unwrap().clone();
         s.enabled = !cfg.disabled;
+        s.code = self.code.lock().unwrap().clone().unwrap_or_default();
         if s.device.is_empty() {
             s.device = cfg.device.clone();
         }
@@ -124,6 +133,10 @@ impl Link {
             *cfg = LinkConfig { disabled: cfg.disabled, key: key.into(), ..Default::default() };
         }
         self.save();
+        self.forget_bases();
+    }
+
+    fn forget_bases(&self) {
         for k in KEYS {
             let _ = std::fs::remove_file(self.base_path(k));
         }
@@ -216,6 +229,38 @@ impl Secret {
     }
 }
 
+/// How long a code is good for.
+const PAIR_FOR: Duration = Duration::from_secs(300);
+/// no 0/O nor 1/I: the code is read on one screen and typed on another
+const CODE_CHARS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const CODE_LEN: usize = 8;
+
+fn new_code() -> Option<String> {
+    let mut raw = [0u8; CODE_LEN];
+    getrandom::fill(&mut raw).ok()?;
+    Some(raw.iter().map(|b| CODE_CHARS[(b % 32) as usize] as char).collect())
+}
+
+/// PBKDF2-HMAC-SHA256, one block. The code is short and its public name goes around the
+/// network: each guess at it has to cost something.
+fn stretch(code: &str, rounds: u32) -> [u8; 32] {
+    let mac = <Hmac<Sha256> as Mac>::new_from_slice(code.as_bytes()).expect("any length");
+    let run = |data: &[u8]| -> [u8; 32] { mac.clone().chain_update(data).finalize().into_bytes().into() };
+    let mut u = run(b"xyz.log/pair/1\0\0\0\x01");
+    let mut out = u;
+    for _ in 1..rounds {
+        u = run(&u);
+        out.iter_mut().zip(u).for_each(|(o, x)| *o ^= x);
+    }
+    out
+}
+
+impl Secret {
+    pub fn from_code(code: &str) -> Self {
+        Self::from_key(&hex(&stretch(code, 200_000)))
+    }
+}
+
 struct Cipher {
     aes: Aes256Gcm,
     n: u64,
@@ -303,6 +348,8 @@ pub enum Msg {
     },
     /// replace a file with `c`, but only if its content still hashes to `x`
     Put { k: String, c: String, x: String },
+    /// the vault's key, to a phone that has typed the code. Answered by `Ok` with its hash
+    Pair { key: String },
     /// a put was applied; `h` is the hash of the new content
     Ok { k: String, h: String },
     Ping,
@@ -432,7 +479,11 @@ pub fn session(
         _ => return Err(bad("no hello")),
     };
     tx.send(&Msg::Hello { name: "PC".into(), ver: 1 })?;
-    link.cfg.lock().unwrap().device = name.clone();
+    let before = std::mem::replace(&mut link.cfg.lock().unwrap().device, name.clone());
+    if !before.is_empty() && before != name {
+        // the bases say what another phone had: what this one lacks was not deleted here
+        link.forget_bases();
+    }
     {
         let mut s = link.status.lock().unwrap();
         s.state = "connected".into();
@@ -537,6 +588,61 @@ fn dial(link: &Link, s: &Secret) -> Option<(IpAddr, Tx, Rx)> {
         Some((addr.ip(), tx, rx))
     };
     known.and_then(try_one).or_else(|| discover(&s.id).and_then(try_one))
+}
+
+/// Give the key to the phone on the other end, which has proven to know the code.
+fn hand_key(link: &Link, key: &str, mut tx: Tx, mut rx: Rx) -> io::Result<String> {
+    let Msg::Hello { name, .. } = rx.recv()? else { return Err(bad("no hello")) };
+    // What the bases say was agreed with a phone as it was. This one may start from nothing,
+    // and against them everything it doesn't have would look deleted: start over, so that the
+    // two are united. The phone linked now does the same.
+    link.forget_bases();
+    link.nudge(Event::Restart);
+    tx.send(&Msg::Pair { key: key.into() })?;
+    match rx.recv()? {
+        Msg::Ok { h, .. } if h == hash(key) => {
+            // the phone linked until now may have agreed on something meanwhile
+            link.forget_bases();
+            Ok(name)
+        }
+        _ => Err(bad("key not taken")),
+    }
+}
+
+/// Open a pairing: the code to type on the phone, good until it is used, for five minutes.
+pub fn start_pairing(link: &Arc<Link>, folder: String, on_change: impl Fn() + Send + 'static) -> Option<String> {
+    let key = vault_key(&folder)?;
+    let code = new_code()?;
+    *link.code.lock().unwrap() = Some(code.clone());
+    if link.cfg.lock().unwrap().disabled {
+        link.set_enabled(true);
+    }
+    let (link, mine) = (link.clone(), code.clone());
+    std::thread::spawn(move || {
+        let secret = Secret::from_code(&mine);
+        let open = || link.code.lock().unwrap().as_deref() == Some(&mine);
+        let until = Instant::now() + PAIR_FOR;
+        while open() && Instant::now() < until {
+            if let Some((ip, tx, rx)) = dial(&link, &secret) {
+                if let Ok(name) = hand_key(&link, &key, tx, rx) {
+                    let mut cfg = link.cfg.lock().unwrap();
+                    cfg.last_ip = ip.to_string();
+                    cfg.device = name;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(700));
+        }
+        if open() {
+            *link.code.lock().unwrap() = None;
+            on_change();
+        }
+    });
+    Some(code)
+}
+
+pub fn stop_pairing(link: &Link) {
+    *link.code.lock().unwrap() = None;
 }
 
 /// Background loop: keep a session with the phone whenever it can be reached.
@@ -752,6 +858,53 @@ mod tests {
         let (mut tx, _rx) = handshake(l.accept().unwrap().0, &Secret::from_key("0123456789abcdee"), false).unwrap();
         tx.send(&Msg::Hello { name: "x".into(), ver: 1 }).unwrap();
         assert!(t.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn a_code_hands_over_the_key_and_forgets_the_bases() {
+        // the same as every other PBKDF2-HMAC-SHA256 (and as the phone's, see WireTest.kt)
+        assert_eq!(hex(&stretch("2345ABCD", 1000)), "21e816494816176591bc5954b281dc50b123e7b37913049aa6745e1b15e9bcd1");
+        let code = new_code().unwrap();
+        assert!(code.len() == CODE_LEN && code.bytes().all(|b| CODE_CHARS.contains(&b)));
+        let link = Link::new(std::env::temp_dir().join(format!("xyzlog-link-pair-{}", std::process::id())));
+        link.set_base("todo", "- [ ] a\n");
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let t = std::thread::spawn(move || {
+            let s = Secret::from_code("2345ABCD");
+            let (mut tx, mut rx) = handshake(l.accept().unwrap().0, &s, false).unwrap();
+            tx.send(&Msg::Hello { name: "test".into(), ver: 1 }).unwrap();
+            let Msg::Pair { key } = rx.recv().unwrap() else { panic!("no key") };
+            tx.send(&Msg::Ok { k: "pair".into(), h: hash(&key) }).unwrap();
+            key
+        });
+        let (tx, rx) = handshake(TcpStream::connect(addr).unwrap(), &Secret::from_code("2345ABCD"), true).unwrap();
+        assert_eq!(hand_key(&link, "0123456789abcdef", tx, rx).unwrap(), "test");
+        assert_eq!(t.join().unwrap(), "0123456789abcdef");
+        assert!(link.base("todo").is_none());
+    }
+
+    /// By hand, with a phone or an emulator: `XYZLOG_TRY=<folder> cargo test try_a_phone -- --ignored`
+    /// after `adb forward tcp:47821 tcp:47821`. In the folder: `code.txt` is the code to type,
+    /// `v` the data, and a file called `stop` ends it.
+    #[test]
+    #[ignore]
+    fn try_a_phone() {
+        let root = PathBuf::from(std::env::var("XYZLOG_TRY").unwrap());
+        let dir = root.join("v").to_string_lossy().to_string();
+        let link = Arc::new(Link::new(root.join("cfg")));
+        link.cfg.lock().unwrap().last_ip = "127.0.0.1".into();
+        link.use_key(&vault_key(&dir).unwrap());
+        link.cfg.lock().unwrap().last_ip = "127.0.0.1".into();
+        std::fs::write(root.join("code.txt"), start_pairing(&link, dir.clone(), || {}).unwrap()).unwrap();
+        let l2 = link.clone();
+        std::thread::spawn(move || run(l2, move || dir.clone(), |_| {}));
+        let t = Instant::now();
+        while !root.join("stop").exists() && t.elapsed() < Duration::from_secs(900) {
+            link.nudge(Event::Local);
+            let _ = std::fs::write(root.join("status.txt"), format!("{:?}", link.current()));
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 
     #[test]

@@ -8,6 +8,9 @@ use std::path::PathBuf;
 pub struct AppConfig {
     #[serde(default)]
     pub folder: String,
+    /// no vault: the data is in the app's own folder
+    #[serde(default)]
+    pub local: bool,
     #[serde(default = "default_lang")]
     pub lang: String,
     #[serde(default = "default_date_format")]
@@ -54,6 +57,9 @@ pub struct AppConfig {
     /// stay on one view, without the bar at the top
     #[serde(default)]
     pub lock_view: bool,
+    /// the logo animation at every start, not only at the first setup
+    #[serde(default)]
+    pub boot_anim: bool,
     /// task groups closed by the user
     #[serde(default)]
     pub collapsed: Vec<String>,
@@ -142,6 +148,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         AppConfig {
             folder: String::new(),
+            local: false,
             lang: "en".into(),
             date_format: default_date_format(),
             accent: default_accent(),
@@ -160,6 +167,7 @@ impl Default for AppConfig {
             overdue_last: true,
             overdue_newest: true,
             lock_view: false,
+            boot_anim: false,
             collapsed: Vec::new(),
             day_end: default_day_end(),
             active_tab: 0,

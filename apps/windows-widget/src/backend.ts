@@ -19,6 +19,13 @@ export interface LinkStatus {
 	device: string;
 	/** epoch ms of the last exchange, 0 = none yet */
 	lastSync: number;
+	/** PC: the code to type on a phone without the vault, while a pairing is open */
+	code?: string;
+	/** phone: whether it has the key of a PC, and whether it is looking for the one with the typed code */
+	paired?: boolean;
+	pairing?: boolean;
+	/** no PC answered to the last code typed */
+	pairFailed?: boolean;
 }
 
 export interface Backend {
@@ -32,6 +39,15 @@ export interface Backend {
 	linkStatus(): Promise<LinkStatus | null>;
 	linkEnable(on: boolean): Promise<void>;
 	onLinkStatus(cb: () => void): void;
+	/** PC: show a code to link a phone without the vault with, or take it back */
+	pairStart(): Promise<void>;
+	pairStop(): Promise<void>;
+	/** phone: link with the PC that shows this code */
+	pairWith(code: string): Promise<void>;
+	/** go on without a vault, with a copy of what there is; returns the app's own folder */
+	leaveVault(): Promise<string>;
+	/** take what was done without a vault into the data folder of one */
+	joinVault(folder: string): Promise<void>;
 	/** open the home-screen widgets' own options (Android) */
 	widgetSettings(): Promise<void>;
 	/** open Obsidian on the plugin's screen that follows Obsidian Sync (Android) */
@@ -116,6 +132,7 @@ const accentChoice = (cfg: Partial<AppConfig> | null): Pick<AppConfig, "accentSo
 
 const DEFAULT_CONFIG = (): AppConfig => ({
 	folder: "",
+	local: false,
 	lang: "en",
 	dateFormat: "dmy",
 	accent: "#44437a",
@@ -133,6 +150,7 @@ const DEFAULT_CONFIG = (): AppConfig => ({
 	taskGap: 3,
 	habitGap: 3,
 	lockView: false,
+	bootAnim: false,
 	collapsed: [],
 	dayEnd: "00:00",
 	activeTab: 0,
@@ -322,6 +340,23 @@ class TauriBackend implements Backend {
 		await this.ready;
 		return this.invoke<string | null>("windows_accent");
 	}
+	async pairStart(): Promise<void> {
+		await this.ready;
+		await this.invoke("pair_start");
+	}
+	async pairStop(): Promise<void> {
+		await this.ready;
+		await this.invoke("pair_stop");
+	}
+	async pairWith(_code: string): Promise<void> {}
+	async leaveVault(): Promise<string> {
+		await this.ready;
+		return this.invoke<string>("leave_vault");
+	}
+	async joinVault(folder: string): Promise<void> {
+		await this.ready;
+		await this.invoke("join_vault", { folder });
+	}
 	async openNote(source: string): Promise<void> {
 		await this.ready;
 		await this.invoke("open_note", { note: source });
@@ -474,10 +509,24 @@ class MockBackend implements Backend {
 	async vaultReachable(): Promise<boolean> {
 		return true;
 	}
+	private link: LinkStatus = { enabled: true, state: "searching", device: "", lastSync: 0 };
 	async linkStatus(): Promise<LinkStatus | null> {
-		return null;
+		return { ...this.link };
 	}
-	async linkEnable(_on: boolean): Promise<void> {}
+	async linkEnable(on: boolean): Promise<void> {
+		this.link.enabled = on;
+	}
+	async pairStart(): Promise<void> {
+		this.link.code = "7K2MPX9A";
+	}
+	async pairStop(): Promise<void> {
+		this.link.code = "";
+	}
+	async pairWith(_code: string): Promise<void> {}
+	async leaveVault(): Promise<string> {
+		return "(preview) app data";
+	}
+	async joinVault(_folder: string): Promise<void> {}
 	onLinkStatus(_cb: () => void): void {}
 	async widgetSettings(): Promise<void> {}
 	async obsidianSync(): Promise<void> {}
@@ -494,7 +543,8 @@ class MockBackend implements Backend {
 	async getConfig(): Promise<AppConfig> {
 		const saved = load<AppConfig>(LS_CONFIG);
 		const cfg = { ...DEFAULT_CONFIG(), ...saved, ...accentChoice(saved) };
-		cfg.folder = cfg.folder || "(preview) vault/xyz.log";
+		// `/?setup`: the first start, with nothing linked
+		cfg.folder = new URLSearchParams(location.search).has("setup") ? "" : cfg.folder || "(preview) vault/xyz.log";
 		if (!cfg.tabs?.length) cfg.tabs = defaultTabs();
 		return cfg;
 	}
@@ -721,6 +771,17 @@ class AndroidBackend implements Backend {
 	}
 	async linkEnable(on: boolean): Promise<void> {
 		await this.call("linkEnable", on);
+	}
+	async pairStart(): Promise<void> {}
+	async pairStop(): Promise<void> {}
+	async pairWith(code: string): Promise<void> {
+		await this.call("pairWith", code);
+	}
+	async leaveVault(): Promise<string> {
+		return this.call<string>("leaveVault");
+	}
+	async joinVault(folder: string): Promise<void> {
+		await this.call("joinVault", folder);
 	}
 	onLinkStatus(cb: () => void): void {
 		this.on("link-status", cb);

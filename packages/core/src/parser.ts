@@ -617,6 +617,55 @@ function yamlValue(s: string): string {
 	return /[:#"']/.test(s) ? `"${s.replace(/"/g, "'")}"` : s;
 }
 
+/* ---------- settings every device shares (Habits.md frontmatter) ---------- */
+
+/** The settings that have to be the same everywhere, as they are written: one plain key each,
+    next to `link:`. A key that isn't there was never chosen: each device keeps its default. */
+export const SHARED_SETTINGS = {
+	dayEnd: /^([01]\d|2[0-3]):[0-5]\d$/,
+	todoSort: /^(date|due-asc|due-desc|priority|added-desc|added-asc)$/,
+	overdue: /^(top|today|last)$/,
+	overdueNewest: /^(true|false)$/,
+	dateFormat: /^(dmy|mdy|iso)$/,
+	lang: /^(it|en)$/,
+};
+export type SharedSettings = Partial<Record<keyof typeof SHARED_SETTINGS, string>>;
+
+const settingLine = (line: string) => line.match(/^(\w+):\s*(\S.*)$/);
+
+export function parseSettings(content: string): SharedSettings {
+	const out: SharedSettings = {};
+	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	for (const line of fm ? fm[1].split(/\r?\n/) : []) {
+		const m = settingLine(line);
+		const key = m?.[1] as keyof typeof SHARED_SETTINGS;
+		if (!m || !Object.keys(SHARED_SETTINGS).includes(key)) continue;
+		const value = unquote(m[2]);
+		if (SHARED_SETTINGS[key].test(value)) out[key] = value;
+	}
+	return out;
+}
+
+/** Writes them, each on its line; an empty or half-downloaded file is left alone. */
+export function setSettings(content: string, settings: SharedSettings): string {
+	const now = parseSettings(content);
+	const changed = Object.entries(settings).filter(([k, v]) => v !== undefined && v !== now[k as keyof SharedSettings]);
+	if (!changed.length || !content.trim()) return content;
+	const fm = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	if (!fm && content.startsWith("---")) return content;
+	const lines = fm ? fm[1].split(/\r?\n/) : [];
+	for (const [key, value] of changed) {
+		const line = `${key}: ${yamlValue(value!)}`;
+		const at = lines.findIndex((l) => settingLine(l)?.[1] === key);
+		// before the first list, where they are easy to find
+		const list = lines.findIndex((l) => /^\w+:\s*(\[\s*\])?\s*$/.test(l));
+		if (at >= 0) lines[at] = line;
+		else lines.splice(list < 0 ? lines.length : list, 0, line);
+	}
+	const head = `---\n${lines.join("\n")}\n---`;
+	return fm ? head + content.slice(fm[0].length) : `${head}\n${content}`;
+}
+
 /** Subset of Habit used when adding/serializing a habit. */
 type HabitSeed = { id: string; name: string; emoji?: string; icon?: string };
 

@@ -1,7 +1,7 @@
 {
 	"id": "xyzlog",
 	"name": "xyz.log",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"minAppVersion": "1.4.0",
 	"description": "Markdown-first, modular habit tracker and to-do list with composable blocks. Shares its data with the Android and desktop widgets.",
 	"author": "simol",

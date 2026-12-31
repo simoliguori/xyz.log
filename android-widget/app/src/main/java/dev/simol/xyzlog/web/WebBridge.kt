@@ -138,6 +138,22 @@ class WebBridge(
                 LinkService.setEnabled(context, args.getBoolean(0))
                 resolveRaw(reqId, LinkService.status(context).toString())
             }
+            "pairWith" -> {
+                LinkService.pair(context, args.getString(0))
+                resolveNull(reqId)
+            }
+            "leaveVault" -> {
+                TrackerStore.flush()
+                repo.leaveVault()
+                TrackerStore.reset(context)
+                TrackerStore.reload(context)
+                resolveStr(reqId, VaultRepository.DATA_FOLDER)
+            }
+            "joinVault" -> {
+                repo.joinVault { k, content -> TrackerStore.save(context, k, content, null) }
+                TrackerStore.reload(context)
+                resolveNull(reqId)
+            }
             "openPage" -> resolveStr(reqId, openOn.also { openOn = "" })
             "widgetSettings" -> {
                 // over the home screen, not over the app: the widgets themselves show each change.

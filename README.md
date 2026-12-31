@@ -41,7 +41,7 @@ Because it's all text, your data outlives this project. Full spec:
   taskbar, starts on boot, and fires native notifications. An optional
   **bad-habits strip** docks under it.
 - **Android app + widgets** (`android-widget/`) — a glass-styled app sharing the
-  widget's look (fonts, colors, the brand boot animation), two home-screen
+  widget's look (fonts, colors), two home-screen
   widgets (tasks and habits side by side; bad habits), reminders via `AlarmManager`
   that survive a reboot, and **in-app updates** straight from GitHub releases.
 
@@ -58,7 +58,8 @@ Everything to download is in the
 [latest release](https://github.com/simoliguori/xyz.log/releases/latest). It's a beta: keep
 a copy of your vault, as you would with any new app that writes in it.
 
-You need [Obsidian](https://obsidian.md) and a vault. To have the same data on PC and phone,
+xyz.log is made for [Obsidian](https://obsidian.md) and a vault (it also works
+[without](#without-obsidian)). To have the same data on PC and phone,
 the vault must already be synced between them; with **Obsidian Sync** there is nothing else
 to set up. Start from the plugin: it creates the folder the other two read.
 
@@ -84,7 +85,7 @@ need the folder.
 
 ### 2. The Windows app
 
-1. Download **`xyz.log_0.2.0_x64-setup.exe`** and open it.
+1. Download **`xyz.log_0.3.0_x64-setup.exe`** and open it.
 2. Windows may say *"Windows protected your PC"*, because the app isn't signed with a paid
    certificate: click **More info → Run anyway**.
 3. Choose **Link your vault** and pick your vault's main folder: the app finds `xyz.log` in it.
@@ -101,7 +102,7 @@ its tiles.
 
 Android 8 or later.
 
-1. On the phone, download **`xyzlog-android-0.2.0.apk`** and open it. Android asks to allow
+1. On the phone, download **`xyzlog-android-0.3.0.apk`** and open it. Android asks to allow
    installs from your browser: allow it. If Play Protect stops it, choose **More details →
    Install anyway**.
 2. Choose **Link your vault** and pick the vault's main folder on the phone.
@@ -118,6 +119,21 @@ Android 8 or later.
 - **Everywhere else**: changes travel with Obsidian Sync. Android freezes Obsidian when it
   isn't on screen, so the app has a **Sync** key at the bottom right: it opens Obsidian,
   shows how far the sync is and brings you back when it's done.
+- **Settings** that have to agree (when the day ends, the order of the tasks, date format,
+  language) are the same on every device: change them on one and the others follow.
+
+### Without Obsidian
+
+At the first start, or later in the settings, choose **Use without Obsidian**. The data is
+then kept inside the app, in the same three files, and a linked vault stays as it was.
+
+**PC and phone then sync only while they are on the same Wi-Fi.** To link them:
+
+1. On the PC: *Settings → Link a phone without Obsidian → Show code*.
+2. On the phone: *Settings → The PC's code*. Type it and press **Link**. Once is enough.
+
+Pictures and files attached to a task don't travel this way, only the text does. Switch the
+option off and pick a vault to go back: what you did meanwhile is merged into it.
 
 ### Updates
 
