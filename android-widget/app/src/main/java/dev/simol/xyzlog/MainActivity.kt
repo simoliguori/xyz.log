@@ -26,6 +26,7 @@ import dev.simol.xyzlog.data.TrackerStore
 import dev.simol.xyzlog.link.LinkService
 import dev.simol.xyzlog.notify.NotificationScheduler
 import dev.simol.xyzlog.notify.Notifications
+import dev.simol.xyzlog.update.Updater
 import dev.simol.xyzlog.web.WebBridge
 import dev.simol.xyzlog.web.WebBridgeHost
 import dev.simol.xyzlog.widget.RefreshWorker
@@ -217,6 +218,8 @@ class MainActivity : ComponentActivity(), WebBridgeHost {
         LinkService.startIfEnabled(this)
         // the vault may have changed while we were away; onVaultChange tells the page
         Widgets.refreshAll(this)
+        // posted: only once this is over is the app on screen
+        webView.post { Updater.onResume(this) }
     }
 
     override fun onPause() {
