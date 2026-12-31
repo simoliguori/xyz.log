@@ -728,8 +728,9 @@ class App {
 			if (next === this.files.log) return;
 			// a dull descending buzz when you slip (+1), a bright little chime when you
 			// take one back (−1) — mirror on Android's native widget sfx too
-			if (delta > 0) playBad();
-			else playBadUndo();
+			const whole = this.backend.platform === "android";
+			if (delta > 0) playBad(whole);
+			else playBadUndo(whole);
 			this.flash = { id, kind: delta > 0 ? "add" : "remove" };
 			playMotion(id, delta);
 			buzz(12);

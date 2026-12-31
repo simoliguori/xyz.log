@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderTone, STEPS } from "../apps/windows-widget/src/tones.ts";
+import { renderTone, STEPS, TAPS } from "../apps/windows-widget/src/tones.ts";
 import { DURATION, GLOW, GLOW_ALPHA, glow, hop, motionFrame, STROKE, TOKENS, VARIANTS } from "../apps/windows-widget/src/motion.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -69,10 +69,5 @@ writeFileSync(join(here, "app/src/main/assets/motion.json"), JSON.stringify({
 mkdirSync(join(here, "app/src/main/assets/sfx"), { recursive: true });
 const pcm = (file, tone) =>
 	writeFileSync(join(here, `app/src/main/assets/sfx/${file}.pcm`), new Uint8Array(Int16Array.from(tone, (v) => Math.round(v * 32767)).buffer));
-for (const name of ["press", "complete", "uncomplete", "add", "bad", "badUndo", ...STEPS]) pcm(name, renderTone(name));
-// a widget hears of a tap when it is over: the click down is in the sample, and the click up falls
-// where the box springs back (Tick.kt: it starts at frame 2 of 22, and is up at a fifth of them)
-const HELD = ((22 / 5 - 2) * 24) / 1000;
-pcm("tapComplete", renderTone("complete", HELD));
-pcm("tapUncomplete", renderTone("uncomplete", HELD));
+for (const name of ["press", "complete", "uncomplete", "add", "bad", "badUndo", ...STEPS, ...Object.keys(TAPS)]) pcm(name, renderTone(name));
 console.log(Object.keys(lucide).length, "lucide,", Object.keys(nf).length, "nerd font");

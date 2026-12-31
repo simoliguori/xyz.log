@@ -18,6 +18,6 @@ class App : Application() {
             if ("habits" in keys) Widgets.scheduleNextDay(this)
         }
         LinkService.startIfEnabled(this)
-        WidgetSound.warm(this, "press", "complete", "uncomplete", "tapComplete", "tapUncomplete", "bad", "badUndo", *WidgetSound.STEPS)
+        WidgetSound.warm(this, "press", "complete", "uncomplete", "tapComplete", "tapUncomplete", "tapBad", "tapBadUndo", *WidgetSound.STEPS)
     }
 }

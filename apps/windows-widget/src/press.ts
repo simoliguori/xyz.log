@@ -7,6 +7,10 @@ import { warmTones } from "./tones";
  * widgets do the same in `res/animator/press_*.xml`.
  */
 const PRESSABLE = "button, [role='button'], .xl-bad-cell, .xl-bhstrip-cell, .xl-todo-main, .xl-habit-row, .xl-ctx-item, .xl-category-head";
+/** What clicks on its way down. A bad habit on the phone doesn't: a finger on it may be about to
+    scroll or swipe, so its whole click comes with the tap. The right button takes one back. */
+const CLICKS = ".xl-check, .xl-count";
+const BAD = "body:not(.xl-android) .xl-bad-cell, .xl-bhstrip-cell";
 /** how deep a key goes, in pixels: a small one shrinks visibly, a wide row only gives */
 const DEPTH = 5;
 const SINK_MS = 70;
@@ -59,7 +63,8 @@ function release(pressed: boolean): void {
 export function installPress(): void {
 	warmTones();
 	document.addEventListener("pointerdown", (e) => {
-		if (e.button === 0 && (e.target as Element).closest(".xl-check, .xl-count")) playPress();
+		const at = e.target as Element;
+		if ((e.button === 0 && at.closest(CLICKS)) || ((e.button === 0 || e.button === 2) && at.closest(BAD))) playPress();
 	}, true);
 	if (calm()) return;
 	document.addEventListener("pointerdown", (e) => {

@@ -5,12 +5,18 @@
  *
  * Soft on purpose: round sine-like tones in the middle register, no hard attack. A box that
  * is ticked is also a key, and clicks like one: once going down ("press"), once coming back
- * up, which is where "complete" and "uncomplete" start.
+ * up, which is where "complete" and "uncomplete" start. So does a bad habit: "bad", "badUndo".
  */
 export type Tone = "press" | "complete" | "uncomplete" | "add" | "bad" | "badUndo" | Step;
 /** the subtasks that follow their task, one after the other: a small click each, a little higher every time */
 export const STEPS = ["step1", "step2", "step3", "step4", "step5"] as const;
 type Step = (typeof STEPS)[number];
+/** a whole press in one sound, down and up, for who hears of a tap only when it is over */
+export const TAPS = { tapComplete: "complete", tapUncomplete: "uncomplete", tapBad: "bad", tapBadUndo: "badUndo" } as const;
+type Tap = keyof typeof TAPS;
+/** seconds from the click down to the click up: where the box of a home-screen widget springs
+    back (Tick.kt: it starts at frame 2 of 22, and is up at a fifth of them) */
+const HELD = ((22 / 5 - 2) * 24) / 1000;
 export const TONE_RATE = 48000;
 
 const PEAK = 0.17;
@@ -41,8 +47,8 @@ const VOICES: Record<Tone, Voice> = {
 	// three drops
 	add: { notes: [[783.99, 0], [587.33, 0.065], [440, 0.13]], decay: 0.09, warmth: [0.1, 0.02] },
 	// low and dull: D4 down to A3
-	bad: { notes: [[293.66, 0], [220, 0.11]], decay: 0.12, warmth: [0.3, 0.12] },
-	badUndo: { notes: [[440, 0], [587.33, 0.09]], decay: 0.12, warmth: [0.12, 0.02] },
+	bad: { notes: [[293.66, 0], [220, 0.11]], decay: 0.12, warmth: [0.3, 0.12], key: true },
+	badUndo: { notes: [[440, 0], [587.33, 0.09]], decay: 0.12, warmth: [0.12, 0.02], key: true },
 };
 
 function addClick(out: Float32Array, from: number, [pitch, level]: readonly [number, number]): void {
@@ -58,9 +64,10 @@ function addClick(out: Float32Array, from: number, [pitch, level]: readonly [num
 	}
 }
 
-/** `held`: seconds from the click down to the click up, for who hears of a tap only when it is over. */
-export function renderTone(name: Tone, held = 0): Float32Array<ArrayBuffer> {
-	const { notes, decay, warmth, key, level = 1 } = VOICES[name];
+export function renderTone(name: Tone | Tap): Float32Array<ArrayBuffer> {
+	const tap = name in TAPS;
+	const held = tap ? HELD : 0;
+	const { notes, decay, warmth, key, level = 1 } = VOICES[tap ? TAPS[name as Tap] : (name as Tone)];
 	const lead = Math.round(held * TONE_RATE);
 	const length = Math.max(0, ...notes.map((n) => n[1] + ATTACK + decay * 5));
 	const out = new Float32Array(Math.max(Math.ceil(length * TONE_RATE), 0.05 * TONE_RATE) + lead);
@@ -78,7 +85,7 @@ export function renderTone(name: Tone, held = 0): Float32Array<ArrayBuffer> {
 	const max = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
 	const fade = 0.03 * TONE_RATE;
 	const tone = out.map((v, i) => (v / max) * PEAK * level * Math.min(1, (out.length - 1 - i) / fade));
-	if (name === "press" || held) addClick(tone, 0, DOWN);
+	if (name === "press" || tap) addClick(tone, 0, DOWN);
 	if (key) addClick(tone, lead, [UP[0], UP[1] * level]);
 	return tone;
 }
@@ -87,9 +94,9 @@ export function renderTone(name: Tone, held = 0): Float32Array<ArrayBuffer> {
 const host = () => (globalThis as { XyzAndroid?: { playTone?: (name: string) => void } }).XyzAndroid;
 
 let ctx: AudioContext | null = null;
-const buffers = new Map<Tone, AudioBuffer>();
+const buffers = new Map<Tone | Tap, AudioBuffer>();
 
-function bufferOf(audio: AudioContext, name: Tone): AudioBuffer {
+function bufferOf(audio: AudioContext, name: Tone | Tap): AudioBuffer {
 	let buffer = buffers.get(name);
 	if (!buffer) {
 		const samples = renderTone(name);
@@ -105,13 +112,13 @@ export function warmTones(): void {
 	try {
 		if (host()?.playTone) return;
 		ctx ??= new AudioContext({ latencyHint: "interactive" });
-		for (const name of ["press", "complete", "uncomplete", ...STEPS] as const) bufferOf(ctx, name);
+		for (const name of ["press", "complete", "uncomplete", "bad", "badUndo", ...STEPS] as const) bufferOf(ctx, name);
 	} catch {
 		/* audio not available: ignore */
 	}
 }
 
-export function playTone(name: Tone): void {
+export function playTone(name: Tone | Tap): void {
 	try {
 		const phone = host();
 		if (phone?.playTone) return phone.playTone(name);
