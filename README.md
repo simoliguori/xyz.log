@@ -137,8 +137,9 @@ option off and pick a vault to go back: what you did meanwhile is merged into it
 
 ### Updates
 
-The Android app tells you when there is a new version. For Windows and the plugin, for now,
-download the new files and install them over the old ones: your settings and data stay.
+The Windows and Android apps tell you when there is a new version and install it if you
+agree. For the plugin, for now, download the new files and copy them over the old ones. Your
+settings and data stay.
 
 Something broken or odd? [Open an issue](https://github.com/simoliguori/xyz.log/issues).
 
