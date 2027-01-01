@@ -5,7 +5,7 @@
  *
  * Soft on purpose: round sine-like tones in the middle register, no hard attack. A box that
  * is ticked is also a key, and clicks like one: once going down ("press"), once coming back
- * up, which is where "complete" and "uncomplete" start.
+ * up, which is where "complete" and "uncomplete" start. So is a bad habit, with "bad" and "badUndo".
  */
 export type Tone = "press" | "complete" | "uncomplete" | "add" | "bad" | "badUndo" | Step;
 /** the subtasks that follow their task, one after the other: a small click each, a little higher every time */
@@ -41,8 +41,8 @@ const VOICES: Record<Tone, Voice> = {
 	// three drops
 	add: { notes: [[783.99, 0], [587.33, 0.065], [440, 0.13]], decay: 0.09, warmth: [0.1, 0.02] },
 	// low and dull: D4 down to A3
-	bad: { notes: [[293.66, 0], [220, 0.11]], decay: 0.12, warmth: [0.3, 0.12] },
-	badUndo: { notes: [[440, 0], [587.33, 0.09]], decay: 0.12, warmth: [0.12, 0.02] },
+	bad: { notes: [[293.66, 0], [220, 0.11]], decay: 0.12, warmth: [0.3, 0.12], key: true },
+	badUndo: { notes: [[440, 0], [587.33, 0.09]], decay: 0.12, warmth: [0.12, 0.02], key: true },
 };
 
 function addClick(out: Float32Array, from: number, [pitch, level]: readonly [number, number]): void {
@@ -105,7 +105,7 @@ export function warmTones(): void {
 	try {
 		if (host()?.playTone) return;
 		ctx ??= new AudioContext({ latencyHint: "interactive" });
-		for (const name of ["press", "complete", "uncomplete", ...STEPS] as const) bufferOf(ctx, name);
+		for (const name of ["press", "complete", "uncomplete", "bad", "badUndo", ...STEPS] as const) bufferOf(ctx, name);
 	} catch {
 		/* audio not available: ignore */
 	}

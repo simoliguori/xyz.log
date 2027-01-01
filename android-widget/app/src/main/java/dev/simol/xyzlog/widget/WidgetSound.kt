@@ -21,7 +21,7 @@ object WidgetSound {
     /** ready to play, by name */
     private val tracks = HashMap<String, AudioTrack>()
 
-    /** a widget hears of a tap when it is over: these two hold the whole press, down and up */
+    /** a widget hears of a tap when it is over: these four hold the whole press, down and up */
     fun complete(context: Context) = play(context, "tapComplete")
     fun uncomplete(context: Context) = play(context, "tapUncomplete")
     fun add(context: Context) = play(context, "add")
@@ -29,9 +29,9 @@ object WidgetSound {
     /** the [i]th subtask ticked along with its task */
     fun step(context: Context, i: Int) = play(context, STEPS[minOf(i, STEPS.size - 1)])
     /** one more of a bad habit */
-    fun bad(context: Context) = play(context, "bad")
+    fun bad(context: Context) = play(context, "tapBad")
     /** one taken back */
-    fun badUndo(context: Context) = play(context, "badUndo")
+    fun badUndo(context: Context) = play(context, "tapBadUndo")
 
     fun play(context: Context, name: String) {
         val app = context.applicationContext

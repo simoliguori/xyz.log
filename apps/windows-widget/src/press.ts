@@ -59,7 +59,9 @@ function release(pressed: boolean): void {
 export function installPress(): void {
 	warmTones();
 	document.addEventListener("pointerdown", (e) => {
-		if (e.button === 0 && (e.target as Element).closest(".xl-check, .xl-count")) playPress();
+		const on = e.target as Element;
+		// on a bad habit the right button counts too: it takes one back
+		if ((e.button === 0 && on.closest(".xl-check, .xl-count")) || (e.button !== 1 && on.closest(".xl-bad-cell, .xl-bhstrip-cell"))) playPress();
 	}, true);
 	if (calm()) return;
 	document.addEventListener("pointerdown", (e) => {

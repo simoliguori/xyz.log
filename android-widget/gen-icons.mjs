@@ -75,4 +75,6 @@ for (const name of ["press", "complete", "uncomplete", "add", "bad", "badUndo", 
 const HELD = ((22 / 5 - 2) * 24) / 1000;
 pcm("tapComplete", renderTone("complete", HELD));
 pcm("tapUncomplete", renderTone("uncomplete", HELD));
+pcm("tapBad", renderTone("bad", HELD));
+pcm("tapBadUndo", renderTone("badUndo", HELD));
 console.log(Object.keys(lucide).length, "lucide,", Object.keys(nf).length, "nerd font");

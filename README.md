@@ -85,7 +85,7 @@ need the folder.
 
 ### 2. The Windows app
 
-1. Download **`xyz.log_0.3.1_x64-setup.exe`** and open it.
+1. Download **`xyz.log_0.3.2_x64-setup.exe`** and open it.
 2. Windows may say *"Windows protected your PC"*, because the app isn't signed with a paid
    certificate: click **More info → Run anyway**.
 3. Choose **Link your vault** and pick your vault's main folder: the app finds `xyz.log` in it.
@@ -102,7 +102,7 @@ its tiles.
 
 Android 8 or later.
 
-1. On the phone, download **`xyzlog-android-0.3.0.apk`** and open it. Android asks to allow
+1. On the phone, download **`xyzlog-android-0.3.2.apk`** and open it. Android asks to allow
    installs from your browser: allow it. If Play Protect stops it, choose **More details →
    Install anyway**.
 2. Choose **Link your vault** and pick the vault's main folder on the phone.

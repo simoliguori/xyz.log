@@ -41,7 +41,7 @@ Frasi corte e concrete, minuscole dove possibile. Il nome è sempre **xyz.log**,
 
 - Bordi attorno alle card su PC: le stacca l'ombra. Il bordo resta solo nell'app sul telefono, dove non c'è un desktop dietro.
 - Ruotare le icone su se stesse. Una rotazione deve avere una causa: la tazza si inclina perché il caffè esce.
-- Note sopra i 900 Hz, o un click fuori dalle caselle da spuntare.
+- Note sopra i 900 Hz, o un click fuori dalle caselle da spuntare e dai bad habit.
 - Un pannello che trascina con sé lo sfondo scuro.
 - Un logo grigio, monocromatico o del colore dell'accento.
 - Linee, sottobicchieri, riquadri decorativi attorno alle icone.
