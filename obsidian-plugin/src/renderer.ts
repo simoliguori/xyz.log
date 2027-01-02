@@ -10,11 +10,11 @@ import {
 	logicalToday,
 	mediaEmbed,
 	PRIORITY_EMOJI,
-	serializeTodo,
 	streak,
 	todayISO,
 } from "./parser";
 import { dragToOrder } from "./dragorder";
+import { RowMoves } from "./rowmoves";
 import { type Branch, branches } from "./outline";
 import { Habit, Priority, Todo } from "./types";
 import { TrackerData } from "./store";
@@ -399,8 +399,7 @@ export class TrackerRenderer {
 	private settingsOpen = new Set<string>();
 	/** active page of the mobile swipe (0 = habits, 1 = tasks) */
 	private swipeIndex = 0;
-	/** line of the just-created task, to animate its appearance */
-	private pendingNew: string | null = null;
+	private moves: RowMoves;
 
 	constructor(
 		private plugin: XyzlogPlugin,
@@ -408,6 +407,7 @@ export class TrackerRenderer {
 		private opts: RenderOptions
 	) {
 		if (opts.habitId) this.expanded.add(opts.habitId);
+		this.moves = new RowMoves(root, ".th-todo-scroll", ".th-todo", ".th-collapsing");
 	}
 
 	async render(): Promise<void> {
@@ -415,12 +415,14 @@ export class TrackerRenderer {
 		this.plugin.adoptShared(data.settings);
 		const root = this.root;
 		const scroll = this.captureScroll();
+		this.moves.look(JSON.stringify(data.todos.map((td) => [td.raw, td.description, td.source])));
 		root.empty();
 		root.addClass("th-root");
 
 		if (this.opts.cross) {
 			this.renderCross(root, data);
 			this.restoreScroll(scroll);
+			this.moves.play();
 			return;
 		}
 
@@ -439,6 +441,7 @@ export class TrackerRenderer {
 		}
 
 		this.restoreScroll(scroll);
+		this.moves.play();
 	}
 
 	/** On mobile, when showing both habits and tasks, swipe between them (or use
@@ -510,6 +513,7 @@ export class TrackerRenderer {
 	}
 
 	private trackCollapse(details: HTMLDetailsElement, key: string): void {
+		details.dataset.group = key;
 		details.ontoggle = () => {
 			if (details.open) this.collapsed.delete(key);
 			else this.collapsed.add(key);
@@ -1377,7 +1381,7 @@ export class TrackerRenderer {
 
 		const doneTodos = data.todos.filter((td) => td.done);
 		if (doneTodos.length > 0) {
-			const details = list.createEl("details", { cls: "th-done-group" });
+			const details = list.createEl("details", { cls: "th-done-group", attr: { "data-group": "done" } });
 			details.createEl("summary", { text: tf.completed(doneTodos.length) });
 			const latest = doneTodos.sort((a, b) => (b.doneDate ?? "").localeCompare(a.doneDate ?? "")).slice(0, 30);
 			this.renderTodoRows(details, latest, data.todos, today);
@@ -1478,8 +1482,6 @@ export class TrackerRenderer {
 			const text = input.value.trim();
 			if (!text) return;
 			const p = Number(prio.value) as Priority;
-			// expected line, to animate its appearance on the next render
-			this.pendingNew = serializeTodo(text, p, date.value || null);
 			await this.plugin.store.addTodo(text, p, date.value || null);
 			input.value = "";
 		};
@@ -1503,11 +1505,7 @@ export class TrackerRenderer {
 		open.forEach((on, at) => on && line("is-through", at));
 		if (level) line("is-to", level - 1);
 		if (hasUnder) line("is-from", level);
-		// animated appearance of the just-created task (inverse of the collapse)
-		if (this.pendingNew && todo.raw === this.pendingNew) {
-			wrap.addClass("th-appear");
-			this.pendingNew = null;
-		}
+		wrap.dataset.task = todo.text;
 		const row = wrap.createDiv({ cls: "th-todo-main" });
 
 		const check = row.createEl("button", {

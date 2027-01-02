@@ -1643,6 +1643,7 @@ body.xl-android .xl-heatmap { --cell: 12px; }
 /* ---------- todo ---------- */
 
 .xl-todo-scroll {
+	position: relative; /* the rows that leave are placed in it (rowmoves.ts) */
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -1702,6 +1703,7 @@ summary:hover > .xl-chevron { opacity: 1; }
 }
 .xl-group[open]::details-content,
 .xl-done-group[open]::details-content { height: auto; opacity: 1; }
+.is-moving details[open]::details-content { overflow: visible; }
 
 .xl-group-overdue .xl-group-title {
 	color: var(--xl-overdue);

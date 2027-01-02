@@ -366,6 +366,7 @@
 }
 
 .th-todo-scroll {
+	position: relative; /* the rows that leave are placed in it (rowmoves.ts) */
 	max-height: 300px;
 	overflow-y: auto;
 	overflow-x: hidden;
@@ -1239,16 +1240,6 @@
 .th-category-head:hover .th-cat-chevron,
 .th-group-title:hover .th-cat-chevron {
 	color: var(--th-text);
-}
-
-/* ---------- comparsa animata della nuova task (inverso del collasso) ---------- */
-@keyframes th-appear-in {
-	from { max-height: 0; opacity: 0; transform: translateY(-6px); }
-	to { max-height: 80px; opacity: 1; transform: none; }
-}
-.th-todo.th-appear {
-	animation: th-appear-in 0.3s ease;
-	overflow: hidden;
 }
 
 /* ---------- task editing: inline rename + translucent popup ---------- */

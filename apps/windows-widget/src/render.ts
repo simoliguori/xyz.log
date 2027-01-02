@@ -920,6 +920,7 @@ function labelFor(id: TodoGroupId, lang: Lang): string {
 function groupDetails(key: string, cls: string, ctx: RenderCtx): HTMLDetailsElement {
 	const open = !ctx.collapsedGroups.has(key);
 	const d = el("details", { cls, attr: open ? { open: "" } : {} }) as HTMLDetailsElement;
+	d.dataset.group = key;
 	d.addEventListener("toggle", () => {
 		if (d.open === !ctx.collapsedGroups.has(key)) return;
 		ctx.setCollapsed(key, !d.open);
@@ -1011,8 +1012,6 @@ function noteLink(source: string, ctx: RenderCtx): HTMLElement {
 
 /** set when a task is added, so the next-rendered + button pops once */
 let popAddBtn = false;
-/** signature of the task just added, so its freshly-rendered row grows in once */
-let justAdded: { text: string; due: string | null; time: string | null } | null = null;
 
 function todoAddForm(ctx: RenderCtx): HTMLElement {
 	const form = el("div", { cls: "xl-add" });
@@ -1169,11 +1168,10 @@ function todoAddForm(ctx: RenderCtx): HTMLElement {
 		const due = date.getIso() ?? (parsed ? q.due : null);
 		const t = time.getValue() || (parsed ? q.time : null);
 		const prio = curPrio !== Priority.None ? curPrio : parsed && q.priority ? PRIO_FROM_KEY[q.priority] : Priority.None;
-		// feedback: a falling "drop" sound now, a pop on the + button, and the new
-		// row grows in (the inverse of the check-off collapse) on the next render
+		// feedback: a falling "drop" sound now, a pop on the + button on the next render,
+		// where the new row grows in (rowmoves.ts)
 		playAdd();
 		popAddBtn = true;
-		justAdded = { text, due: due ?? null, time: t ?? null };
 		ctx.store.addTodo(text, prio, due, t, pinned);
 		input.value = "";
 		paintMirror();
@@ -1359,11 +1357,7 @@ function leaveTogether(rows: HTMLElement[], fn: () => void): void {
 
 function todoRow(todo: Todo, ctx: RenderCtx): HTMLElement {
 	const wrap = el("div", { cls: `xl-todo ${todo.done ? "is-done" : ""}` });
-	// the row just added by the quick-add form grows in once (inverse of collapse)
-	if (justAdded && !todo.done && todo.text === justAdded.text && (todo.due ?? null) === justAdded.due && (todo.time ?? null) === justAdded.time) {
-		justAdded = null;
-		requestAnimationFrame(() => expandIn(wrap));
-	}
+	wrap.dataset.task = todo.text;
 	const row = el("div", { cls: "xl-todo-main" });
 	const check = el("button", { cls: `xl-check xl-check-sm ${todo.done ? "is-done" : ""}`, text: todo.done ? "✓" : "" });
 	check.onclick = (e) => {

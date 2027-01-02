@@ -4,6 +4,7 @@ import android.app.Application
 import dev.simol.xyzlog.data.TrackerStore
 import dev.simol.xyzlog.link.LinkService
 import dev.simol.xyzlog.notify.NotificationScheduler
+import dev.simol.xyzlog.widget.Fold
 import dev.simol.xyzlog.widget.WidgetSound
 import dev.simol.xyzlog.widget.Widgets
 
@@ -12,6 +13,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         TrackerStore.addListener { keys, _ ->
+            if ("todo" in keys) Fold.changed()
             Widgets.repaint(this)
             NotificationScheduler.scheduleNext(this)
             // the end of the day may have been changed on another device

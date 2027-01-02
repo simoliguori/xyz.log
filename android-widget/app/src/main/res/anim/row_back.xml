@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ...and comes back from there in its new place, once there is room (`Fold.MOVE_MS`). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:fillAfter="true" android:interpolator="@interpolator/ease" android:shareInterpolator="true">
+    <translate android:duration="220" android:fromXDelta="35%" android:startOffset="140" android:toXDelta="0" />
+    <alpha android:duration="200" android:fromAlpha="0" android:startOffset="140" android:toAlpha="1" />
+</set>

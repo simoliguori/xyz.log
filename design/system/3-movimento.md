@@ -1,6 +1,6 @@
 # Movimento
 
-Ogni animazione risponde a un tocco. Niente si muove da solo.
+Ogni animazione risponde a un tocco, anche fatto su un altro dispositivo. Niente si muove da solo.
 
 ## Tasti
 
@@ -30,6 +30,16 @@ Togliere la spunta non ha festa: solo il tasto e il suono al contrario.
 - **Attività con sottoattività**: si spuntano una a una dall'alto verso il basso, la prima dopo 200 ms, poi ogni 130 ms. Una lista lunga accelera, così la cascata resta sotto il secondo. Alla fine se ne va tutto il blocco insieme, più lento (460 ms).
 - **Gruppi**: toccando il titolo si chiudono e si riaprono con lo stesso movimento, e la freccia gira con loro. Un gruppo chiuso resta chiuso.
 - **Menu «ordina»**: resta aperto mentre si accendono e spengono le opzioni.
+
+## Le righe che arrivano e quelle che si spostano
+
+Le stesse nell'app, nel plugin e nel widget del telefono, da qualunque dispositivo arrivi la modifica.
+
+- **Attività nuova**: si apre verso il basso e appare, mentre quelle sotto le fanno posto (220 ms). È la chiusura al contrario.
+- **Attività che cambia posto** (data, priorità, fissata in alto, sotto un'altra): esce di lato, verso destra, per circa un terzo della riga, e svanisce (200 ms) mentre le altre chiudono il buco. Rientra nel posto nuovo dallo stesso lato, al contrario (220 ms, da 140 ms dopo l'inizio). In tutto 360 ms. Le sue sottoattività vanno con lei.
+- **Trascinata a mano**: è già arrivata, non riparte.
+- **Solo il nome cambiato**: la riga resta dov'è.
+- Se la modifica viene da un pannello, le righe si muovono quando il pannello se n'è quasi andato.
 
 ## Pannelli dal basso, sul telefono
 

@@ -132,8 +132,9 @@ object Widgets {
                 // rows on the move are left alone: `Fold` repaints when they are in place
                 if (now and MAIN != 0 && !Fold.moving) {
                     val moves = Fold.begin()
-                    for (id in mgr.getAppWidgetIds(ComponentName(context, MainWidget::class.java))) MainWidget.update(context, mgr, id, moves)
-                    if (moves) Fold.started(context)
+                    val steps = mgr.getAppWidgetIds(ComponentName(context, MainWidget::class.java)).flatMap { MainWidget.update(context, mgr, it, moves) }
+                    // an edit that leaves every row where it is must not hold back the next repaint
+                    if (moves && (steps.isNotEmpty() || Fold.turning != null)) Fold.started(context, steps.any { it.aside || it.back })
                 }
             }.onFailure { Log.e("xyzlog", "widget", it) }
         }

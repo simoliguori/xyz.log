@@ -65,6 +65,7 @@ import { playBad, playBadUndo } from "./sfx";
 import { iconForName, NF_ICONS } from "./nficons";
 import { iconHtml, NO_ICON } from "./icons";
 import { NF, PRIO_PICK } from "./nf";
+import { RowMoves } from "./rowmoves";
 import type { TodoSort } from "./sort";
 import { NOTIF_SOUNDS, playNotifSound } from "./sounds";
 import { COLS, MAX_H, NEUTRAL_ACCENT, newTile, Tile, TILE_META, TileType, uid, type AppConfig, type TabLayout } from "./layout";
@@ -178,10 +179,12 @@ class App {
 	/** true while the window is held at the fixed onboarding size */
 	private onboardSized = false;
 	private root: HTMLElement;
+	private moves: RowMoves;
 
 	constructor(root: HTMLElement) {
 		window.__xyzBack = () => this.goBack();
 		this.root = root;
+		this.moves = new RowMoves(root, ".xl-todo-scroll", ".xl-todo", ".xl-collapsing, .xl-leaving");
 		// a link in a task or a note opens in the browser: the window itself has nowhere to go
 		document.addEventListener("click", (e) => {
 			const href = (e.target as Element).closest?.("a.xl-link")?.getAttribute("href") ?? "";
@@ -1298,6 +1301,7 @@ class App {
 		// remember where every scroll container is scrolled, so a re-render (e.g.
 		// after ticking a habit/task) doesn't jump the view back to the top
 		const scroll = this.snapshotScroll();
+		this.moves.look(this.files.todo ?? "");
 		// tear down any tile timers (header clock)
 		this.root.querySelectorAll(".xl-tile-body").forEach((n) => n.dispatchEvent(new Event("xl-dispose")));
 		const sheets = [...this.root.querySelectorAll<HTMLElement>(":scope > .xl-overlay")];
@@ -1340,6 +1344,8 @@ class App {
 		this.root.appendChild(this.body);
 		this.placeSheets(sheets, scrolled);
 		this.restoreScroll(scroll);
+		// the rows move as the sheet they were edited in is almost gone
+		this.moves.play(document.querySelector(".xl-overlay.is-leaving") ? 160 : 0);
 	}
 
 	/** Puts the open sheets in place. Only one that wasn't there comes in with a movement, and one

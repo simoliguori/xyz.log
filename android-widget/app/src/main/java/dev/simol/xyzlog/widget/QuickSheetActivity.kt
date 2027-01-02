@@ -103,6 +103,8 @@ import kotlinx.coroutines.withContext
 class QuickSheetActivity : SheetActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // the tap may have started the process: what is saved here moves the rows from where they are now
+        Thread { Widgets.repaintMain(applicationContext) }.start()
         show()
     }
 
@@ -174,7 +176,7 @@ class QuickSheetActivity : SheetActivity() {
                     val subs = (added + subtask.text.trim()).filter { it.isNotEmpty() }.map { MarkdownParser.serializeTodo(it, TaskPriority.NONE, null) }
                     val said = notes.text.trim() != todo.description.orEmpty().trim()
                     val moved = under?.raw != was?.raw
-                    if (line != todo.raw || said || moved || subs.isNotEmpty()) TrackerStore.edit(this, "todo") { c ->
+                    if (line != todo.raw || said || moved || subs.isNotEmpty()) editTasks { c ->
                         var out = MarkdownParser.replaceLine(c, todo.raw) { line }
                         if (said) out = MarkdownParser.setDescription(out, line, notes.text)
                         if (subs.isNotEmpty()) out = MarkdownParser.addSubtasks(out, line, subs)
@@ -193,7 +195,7 @@ class QuickSheetActivity : SheetActivity() {
                     val on = (if (named) due else pickedDue) ?: at?.let { today }
                     val line = MarkdownParser.serializeTodo(name, if (named) priority else pickedPriority, on, at, pinned) +
                         notes.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("") { "\n\t" + it }
-                    TrackerStore.edit(this, "todo") { MarkdownParser.appendLine(it, line) }
+                    editTasks { MarkdownParser.appendLine(it, line) }
                 }
             }
             close()
@@ -216,7 +218,7 @@ class QuickSheetActivity : SheetActivity() {
                 // a subtask goes where its task goes
                 if (under == null) Key(if (pinned) cfg.t("Unpin", "Togli dalle fissate") else cfg.t("Pin to top", "Fissa in alto"), accent, Glyph.PIN, on = pinned) { pinned = !pinned }
                 Key(cfg.t("Delete", "Elimina"), accent, Glyph.TRASH, tint = Ink.danger) {
-                    TrackerStore.edit(this@QuickSheetActivity, "todo") { MarkdownParser.removeTodoBlock(it, todo.raw) }
+                    editTasks { MarkdownParser.removeTodoBlock(it, todo.raw) }
                     close()
                 }
             }
@@ -477,6 +479,12 @@ class QuickSheetActivity : SheetActivity() {
         today -> cfg.t("Today", "Oggi")
         today.plusDays(1) -> cfg.t("Tomorrow", "Domani")
         else -> d.format(DateTimeFormatter.ofPattern("d MMM", if (cfg.italian) Locale.ITALIAN else Locale.ENGLISH))
+    }
+
+    /** The rows of the widget move once this sheet is out of the way. */
+    private fun editTasks(op: (String) -> String) {
+        Fold.hold(this, LEAVE_MS.toLong())
+        TrackerStore.edit(this, "todo", op)
     }
 
     private fun addHabit(name: String, category: String) {

@@ -38,8 +38,9 @@ private const val DAY_HEIGHT = 26
 class MainWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) = Widgets.refreshAll(context)
 
-    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, options: Bundle) =
+    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, options: Bundle) {
         update(context, mgr, id)
+    }
 
     companion object {
         /** The page of every main widget (`onlyId`: of that one), without the slide. */
@@ -87,8 +88,9 @@ class MainWidget : AppWidgetProvider() {
 
         private val PAGES = listOf("overview" to R.id.tab_overview, "tasks" to R.id.tab_tasks, "habits" to R.id.tab_habits)
 
-        /** [moves]: the rows go from where they were to where they are now (`Fold`). */
-        fun update(context: Context, mgr: AppWidgetManager, id: Int, moves: Boolean = false) {
+        /** [moves]: the rows go from where they were to where they are now (`Fold`). Returns what they do. */
+        fun update(context: Context, mgr: AppWidgetManager, id: Int, moves: Boolean = false): List<Fold.Step> {
+            val made = mutableListOf<Fold.Step>()
             val prefs = Prefs(context)
             val cfg = Widgets.config(context)
             val page = prefs.widgetPage(id)
@@ -117,7 +119,8 @@ class MainWidget : AppWidgetProvider() {
             if (problem != null) {
                 rv.setTextViewText(R.id.message, problem)
                 rv.setOnClickPendingIntent(R.id.message, Widgets.openApp(context))
-                return mgr.updateAppWidget(id, rv)
+                mgr.updateAppWidget(id, rv)
+                return made
             }
 
             val data = TrackerStore.data(context)
@@ -143,6 +146,7 @@ class MainWidget : AppWidgetProvider() {
                     if (leaves) return@forEachIndexed list.take(rows.inSight(inSight)).forEach { into.addView(view, rows.view(it)) }
                     val items = RemoteViewsCompat.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(5)
                     val steps = Fold.steps("$id/$i/$page", list, moves && Build.VERSION.SDK_INT >= 31, rows.inSight(inSight), rows::height)
+                    steps.mapNotNullTo(made) { it.second }
                     for ((row, step) in steps) items.addItem(rows.id(row), if (step == null) rows.view(row) else rows.moving(row, step))
                     RemoteViewsCompat.setRemoteAdapter(context, into, id, view, items.build())
                     into.setPendingIntentTemplate(view, Widgets.rowTemplate(context, id))
@@ -156,6 +160,7 @@ class MainWidget : AppWidgetProvider() {
                 rv.addView(R.id.leaving, RemoteViews(context.packageName, layouts(old, narrow)[3]).also { fill(it, old, leaves = true) })
             }
             mgr.updateAppWidget(id, rv)
+            return made
         }
 
         private fun header(rv: RemoteViews, context: Context, id: Int, page: String, cfg: ListConfig, p: Palette, roomy: Boolean) {
@@ -293,13 +298,17 @@ private class Rows(private val context: Context, private val p: Palette, private
     fun moving(row: Row, step: Fold.Step): RemoteViews = layout(R.layout.widget_place).apply {
         removeAllViews(R.id.place) // the list hands back a place already used
         tall(R.id.place, height(row))
-        if (step.gone.isNotEmpty()) addView(R.id.place, slid(layout(if (Fold.slow) R.layout.widget_shut_slow else R.layout.widget_shut).apply {
+        if (step.aside) addView(R.id.place, slid(layout(R.layout.widget_aside).apply {
+            for (r in step.gone) addView(R.id.body, if (r is Row.Task) task(r, still = true) else view(r))
+        }, step.goneSlide))
+        else if (step.gone.isNotEmpty()) addView(R.id.place, slid(layout(if (Fold.slow) R.layout.widget_shut_slow else R.layout.widget_shut).apply {
             tall(R.id.window, step.gone.sumOf { height(it).toDouble() }.toFloat())
             for (r in step.gone) addView(R.id.body, if (r is Row.Task) task(r, still = true) else view(r))
         }, step.goneSlide))
         if (row == Row.End) return@apply
         val content = view(row)
-        if (step.room == 0f) addView(R.id.place, slid(content, step.slide))
+        if (step.back) addView(R.id.place, layout(R.layout.widget_back).apply { addView(R.id.body, content) })
+        else if (step.room == 0f) addView(R.id.place, slid(content, step.slide))
         else addView(R.id.place, layout(R.layout.widget_open).apply {
             // the window is the same for all the rows that appear: each one is lower down in it
             tall(R.id.window, step.room)

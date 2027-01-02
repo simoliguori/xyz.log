@@ -121,6 +121,9 @@ abstract class SheetActivity : ComponentActivity() {
     }
 }
 
+/** How long a sheet takes to leave. */
+internal const val LEAVE_MS = 200
+
 private val EASE = CubicBezierEasing(.22f, 1f, .36f, 1f)
 private val LEAVE = CubicBezierEasing(.4f, 0f, 1f, 1f)
 private val SHEET = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
@@ -136,7 +139,7 @@ internal fun SheetActivity.BottomSheet(scrim: Float = .5f, content: @Composable 
     shown.targetState = open
     if (shown.isIdle && !shown.currentState && !open) LaunchedEffect(Unit) { finish() }
     val dark = remember { Animatable(0f) }
-    LaunchedEffect(open) { dark.animateTo(if (open) scrim else 0f, tween(if (open) 220 else 200)) }
+    LaunchedEffect(open) { dark.animateTo(if (open) scrim else 0f, tween(if (open) 220 else LEAVE_MS)) }
     BackHandler { close() }
     Box(
         Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = dark.value) }
@@ -146,7 +149,7 @@ internal fun SheetActivity.BottomSheet(scrim: Float = .5f, content: @Composable 
         AnimatedVisibility(
             shown,
             enter = slideInVertically(tween(340, easing = EASE)) { it },
-            exit = slideOutVertically(tween(200, easing = LEAVE)) { it },
+            exit = slideOutVertically(tween(LEAVE_MS, easing = LEAVE)) { it },
         ) {
             Column(
                 Modifier.imePadding().widthIn(max = 560.dp).fillMaxWidth()
