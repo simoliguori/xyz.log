@@ -110,18 +110,20 @@ class BadWidget : AppWidgetProvider() {
             rv.setTextViewText(R.id.name, bad.name.ifBlank { bad.id })
             rv.setTextViewText(R.id.count, if (bad.limit > 0) "$count/${bad.limit}" else "$count")
             rv.setTextColor(R.id.count, color)
-            rv.setTextColor(R.id.timer, p.muted)
             // nothing to take back: the button stays in its place, dimmed
             rv.setTextColor(R.id.minus_face, if (count > 0) p.text else p.done)
             rv.setTextColor(R.id.plus_face, p.text)
             val last = d.lastEvent[bad.id]
             val now = SystemClock.elapsedRealtime()
-            if (last != null) {
-                val ago = Duration.between(last, LocalDateTime.now()).toMillis().coerceAtLeast(0)
-                rv.setChronometer(R.id.timer, now - ago, null, true)
-            } else {
-                rv.setChronometer(R.id.timer, now, null, false)
-                rv.setTextViewText(R.id.timer, "—")
+            val ago = last?.let { Duration.between(it, LocalDateTime.now()).toMillis().coerceAtLeast(0) }
+            if (listed) {
+                rv.setViewVisibility(R.id.timer, View.GONE)
+                rv.setViewVisibility(R.id.timers, View.VISIBLE)
+            }
+            for (timer in if (listed) listOf(R.id.timer_a, R.id.timer_b) else listOf(R.id.timer)) {
+                rv.setTextColor(timer, p.muted)
+                rv.setChronometer(timer, now - (ago ?: 0), null, ago != null)
+                if (ago == null) rv.setTextViewText(timer, "—")
             }
             for ((view, type) in listOf(R.id.tile to Widgets.TYPE_BAD_INC, R.id.plus to Widgets.TYPE_BAD_INC, R.id.minus to Widgets.TYPE_BAD_DEC)) {
                 // what is in a list answers through the list

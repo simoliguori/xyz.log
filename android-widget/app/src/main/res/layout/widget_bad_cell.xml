@@ -89,6 +89,15 @@
                 android:shadowRadius="4"
                 android:textColor="#9a9aa0"
                 android:textSize="11sp" />
+
+            <!-- the same in a row of the list, see widget_bad_timers -->
+            <ViewStub
+                android:id="@+id/timers"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:inflatedId="@+id/timers"
+                android:layout="@layout/widget_bad_timers" />
         </LinearLayout>
 
         <FrameLayout

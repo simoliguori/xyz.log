@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The time since the last one, in a row of a list. A list takes its rows off and puts them back
+     when it is updated or scrolled, and a Chronometer that was off stops for good: it only starts
+     again when it is shown. So there are two alike, shown in turn. -->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:autoStart="true"
+    android:flipInterval="1000">
+
+    <Chronometer
+        android:id="@+id/timer_a"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
+        android:includeFontPadding="false"
+        android:shadowColor="#73000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#9a9aa0"
+        android:textSize="11sp" />
+
+    <Chronometer
+        android:id="@+id/timer_b"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
+        android:includeFontPadding="false"
+        android:shadowColor="#73000000"
+        android:shadowDy="1"
+        android:shadowRadius="4"
+        android:textColor="#9a9aa0"
+        android:textSize="11sp" />
+</ViewFlipper>
