@@ -14,8 +14,8 @@ android {
         targetSdk = 35
         // CI injects these from the release tag (VERSION_NAME) and run number
         // (VERSION_CODE); local builds fall back to the baseline below.
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 4
-        versionName = System.getenv("VERSION_NAME") ?: "0.3.2"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 5
+        versionName = System.getenv("VERSION_NAME") ?: "0.3.3"
     }
 
     // Release signing is driven by env vars (set in CI from repo secrets). When

@@ -102,7 +102,7 @@ its tiles.
 
 Android 8 or later.
 
-1. On the phone, download **`xyzlog-android-0.3.2.apk`** and open it. Android asks to allow
+1. On the phone, download **`xyzlog-android-0.3.3.apk`** and open it. Android asks to allow
    installs from your browser: allow it. If Play Protect stops it, choose **More details →
    Install anyway**.
 2. Choose **Link your vault** and pick the vault's main folder on the phone.
